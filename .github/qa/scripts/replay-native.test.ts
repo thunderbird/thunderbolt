@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -115,10 +116,10 @@ const probeCheckbox = '[qa-layout] unnamed-control checkbox "#terms-agreement"'
 const probeButton = '[qa-layout] unnamed-control button "arrow-left icon after Connect Google"'
 
 /**
- * Ends on the privacy step with the checkbox unlabeled; `failure` fails the sign-in or times out the flow's driver.
+ * Ends on the privacy step with the checkbox unlabeled. `failure` stops sign-in or the flow's driver.
  * `needsTree` is passed on to the run when set.
  */
-const iosRun = (failure: '' | 'sign-in' | 'driver', needsTree?: boolean) => {
+const iosRun = (failure: '' | 'sign-in' | 'driver' | 'device-info' | 'assertion' | 'missing', needsTree?: boolean) => {
   const dir = mkdtempSync(join(work, 'ios-'))
   const bin = join(dir, 'bin')
   const calls = join(dir, 'calls.log')
@@ -127,7 +128,16 @@ const iosRun = (failure: '' | 'sign-in' | 'driver', needsTree?: boolean) => {
   const label = '"accessibilityText" : "I agree to the Privacy Policy and Terms of Service ."'
   writeFileSync(hierarchy, consent.replace(label, '"accessibilityText" : ""'))
   mkdirSync(bin)
-  writeFileSync(join(bin, 'xcrun'), `#!/bin/bash\necho "xcrun $*" >> '${calls}'\nexit 0\n`)
+  writeFileSync(
+    join(bin, 'xcrun'),
+    `#!/bin/bash
+echo "xcrun $*" >> '${calls}'
+if [ "$4" = recordVideo ] && [ '${failure}' = missing ]; then
+  /bin/sleep 1
+  echo 'recorder ended normally' >> '${calls}'
+fi
+`,
+  )
   writeFileSync(
     join(bin, 'maestro'),
     `#!/bin/bash
@@ -135,12 +145,23 @@ echo "maestro $3" >> '${calls}'
 [ "$3" = hierarchy ] && { cat '${hierarchy}'; exit 0; }
 if grep -q 'Check your email' "$6"; then [ '${failure}' = sign-in ] && exit 1; exit 0; fi
 [ '${failure}' = driver ] && { echo 'iOS driver not ready in time'; exit 1; }
+if [ '${failure}' = device-info ]; then
+  echo 'Exception in thread "main" UnknownFailure(errorResponse=Request for http://127.0.0.1:7001/deviceInfo failed, code: 500, body: )' >&2
+  echo '    at maestro.orchestra.Orchestra.initJsEngine(Orchestra.kt:375)' >&2
+  sleep 1
+  echo 'maestro ended normally' >> '${calls}'
+fi
+if [ '${failure}' = assertion ]; then
+  echo 'Assertion failed: Exception in thread "main" UnknownFailure(/deviceInfo failed, code: 500, body: ) at maestro.orchestra.Orchestra.initJsEngine(Orchestra.kt:375)' >&2
+  exit 1
+fi
 echo 'tauri://localhost:1:2: CONSOLE ERROR ${probeCheckbox}' >> '${join(dir, 'webview.log')}'
 echo 'tauri://localhost:1:2: CONSOLE ERROR ${probeButton}' >> '${join(dir, 'webview.log')}'
 exit 0
 `,
   )
   for (const tool of ['xcrun', 'maestro']) chmodSync(join(bin, tool), 0o755)
+  if (failure === 'missing') rmSync(join(bin, 'maestro'))
   const logs = [join(dir, 'webview.log'), join(dir, 'backend.log')]
   for (const file of logs) writeFileSync(file, '')
   const script = `
@@ -155,17 +176,23 @@ exit 0
     })
     const run = await runFlow('- assertVisible: x\\n', ${JSON.stringify(join(dir, 'out'))}, 1, 'c1-first-run-ios',
       '- extendedWaitUntil: Check your email\\n', undefined, ${needsTree})
-    console.log(JSON.stringify(run.layout))
+    console.log(JSON.stringify({ layout: run.layout, error: run.error }))
   `
   const proc = Bun.spawnSync([process.execPath, '-e', script], {
     cwd: dir,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    env: { ...process.env, TMPDIR: dir, PATH: failure === 'missing' ? bin : `${bin}:${process.env.PATH}` },
   })
+  if (failure === 'missing') {
+    expect(proc.stderr.toString()).toContain('ENOENT')
+    expect(readFileSync(calls, 'utf8')).not.toContain('recorder ended normally')
+    expect(readdirSync(dir).filter((file) => file.startsWith('qa-flow-'))).toEqual([])
+    return
+  }
   expect(proc.stderr.toString()).toBe('')
   const maestro = readFileSync(calls, 'utf8')
     .split('\n')
     .filter((line) => line.startsWith('maestro'))
-  return { layout: JSON.parse(proc.stdout.toString()), maestro }
+  return { ...JSON.parse(proc.stdout.toString()), maestro }
 }
 
 test('an iOS run adds the tree line of the screen it ends on, read once after the flow', () =>
@@ -179,10 +206,26 @@ test("an iOS run whose proof reads no tree line, as the control's or a non-layou
   expect(iosRun('', false)).toEqual({ layout: [probeButton], maestro: ['maestro test', 'maestro test'] }))
 
 test('an iOS run whose sign-in failed skips the tree, since it never counts', () =>
-  expect(iosRun('sign-in')).toEqual({ layout: [], maestro: ['maestro test'] }))
+  expect(iosRun('sign-in')).toEqual({ layout: [], error: '', maestro: ['maestro test'] }))
 
 test('an iOS run whose driver never started skips the tree, since it never counts', () =>
-  expect(iosRun('driver')).toEqual({ layout: [], maestro: ['maestro test', 'maestro test'] }))
+  expect(iosRun('driver')).toEqual({
+    layout: [],
+    error: 'iOS driver not ready in time',
+    maestro: ['maestro test', 'maestro test'],
+  }))
+
+test('stops Maestro when XCTest fails before the first command and the JVM stays alive', () =>
+  expect(iosRun('device-info')).toEqual({
+    layout: [],
+    error: 'XCTest returned HTTP 500 for /deviceInfo',
+    maestro: ['maestro test', 'maestro test'],
+  }))
+
+test('a failed assertion that quotes the device error still counts', () =>
+  expect(iosRun('assertion').error).toStartWith('Assertion failed:'))
+
+test('an iOS run stops recording and removes the flow if Maestro is missing', () => iosRun('missing'))
 
 test("the harness's sign-in runs first in the same install, and when it fails the flow never runs", () => {
   const dir = mkdtempSync(join(work, 'sign-in-'))
@@ -517,7 +560,9 @@ test('the diagnostics after a loss end by the deadline, their own adb call too, 
   expect(overrun).toBeLessThan(0)
   // The adb call gets the same hard kill as the step around it, which ends 1 s after the deadline at the latest.
   const until = Date.now() + 1_500 - overrun
-  while (Date.now() < until && Bun.spawnSync(['kill', '-0', ...hung]).exitCode === 0) Bun.sleepSync(50)
+  while (Date.now() < until && Bun.spawnSync(['kill', '-0', ...hung]).exitCode === 0) {
+    Bun.sleepSync(50)
+  }
   expect(hung).toHaveLength(1)
   expect(Bun.spawnSync(['kill', '-0', ...hung]).exitCode).not.toBe(0)
 }, 15_000)

@@ -338,7 +338,9 @@ exit 0
   Bun.spawnSync(['kill', `-${signal}`, readFileSync(join(dir, 'qa-emulator.pid'), 'utf8').trim()])
   // The watcher writes the status once the emulator has ended, and a core dump can delay that by seconds.
   const status = join(dir, 'qa-emulator-1.status')
-  for (let tries = 0; tries < 500 && !existsSync(status); tries++) Bun.sleepSync(20)
+  for (let tries = 0; tries < 500 && !existsSync(status); tries++) {
+    Bun.sleepSync(20)
+  }
   return {
     proc,
     args: readFileSync(join(dir, 'emulator-args'), 'utf8'),

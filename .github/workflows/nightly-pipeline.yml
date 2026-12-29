@@ -23,13 +23,13 @@ jobs:
 
   notify-e2e:
     needs: [e2e]
-    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure') }}
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && needs.e2e.result != 'skipped' }}
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ needs.e2e.result }}
+      conclusion: ${{ needs.e2e.result == 'success' && 'success' || 'failure' }}
       incident: Nightly Pipeline E2E
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}

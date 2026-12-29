@@ -232,6 +232,22 @@ test('a fixed bar over the lower edge of the focused field is focus-covered, tho
 test('an icon inside a focused search field is not a cover', async ({ page }) =>
   expect(await problemsOf(page, 'in-field-icon.html')).toEqual([]))
 
+test('the calibration cover still blocks Email when a dialog disables pointer events on the body', async ({ page }) => {
+  await page.setContent(`
+    <body style="pointer-events: none">
+      <div role="dialog" style="pointer-events: auto"><input type="email" aria-label="Email"></div>
+    </body>`)
+  await page.addScriptTag({ path: resolve(import.meta.dirname, 'cover.js') })
+  const email = page.getByRole('textbox', { name: 'Email' })
+  await email.focus()
+  expect(await layoutProblems(page)).toEqual([
+    { kind: 'covered', target: 'textbox "Email"' },
+    { kind: 'focus-covered', target: 'textbox "Email"' },
+  ])
+  await email.blur()
+  expect(await layoutProblems(page)).toEqual([])
+})
+
 test('a focused field partly under the keyboard is behind-keyboard, though the page could scroll it clear', async ({
   page,
 }) =>

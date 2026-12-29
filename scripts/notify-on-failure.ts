@@ -49,6 +49,16 @@ type Label = { id: string; name: string; team: { id: string } | null }
 /** A JSON value, as sent in GraphQL variables. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
+/** Let callers check the HTTP status without parsing the error message. */
+export class HttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+
 /**
  * Report only trusted API context, never response content or network error text. A caller that passes `errorDetail`
  * gets the failed response's body in the error, as text it must clean itself.
@@ -65,7 +75,7 @@ const requestJson = async <T>(
   })
   if (!response.ok) {
     const detail = errorDetail ? `: ${errorDetail(await response.text())}` : ''
-    throw new Error(`${context} HTTP ${response.status}${detail}`)
+    throw new HttpError(`${context} HTTP ${response.status}${detail}`, response.status)
   }
   const body = (await response.json().catch(() => {
     throw new Error(`${context} HTTP ${response.status} invalid JSON`)

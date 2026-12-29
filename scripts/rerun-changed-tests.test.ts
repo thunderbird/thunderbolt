@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { parseTestScript, rerunFlags, selectChangedTests } from './rerun-changed-tests'
+import { parseTestScript, rerunShards, selectChangedTests, shardLine } from './rerun-changed-tests'
 
 const changed = [
   'src/chats/chat-list.test.tsx',
@@ -113,10 +113,15 @@ describe('selectChangedTests', () => {
 it('splits only multi-file backend repeats across two processes', () => {
   const files = ['src/auth/otp.test.ts', 'src/waitlist/routes.test.ts']
   const backend = { cwd: 'backend', files, flags: noLimit }
-  expect(rerunFlags(backend)).toEqual([
-    [...noLimit, '--shard=1/2'],
-    [...noLimit, '--shard=2/2'],
-  ])
-  expect(rerunFlags({ ...backend, files: files.slice(0, 1) })).toEqual([noLimit])
-  expect(rerunFlags({ cwd: 'src', files, flags: onWorkers(4) })).toEqual([onWorkers(4)])
+  expect(rerunShards(backend)).toEqual(['1/2', '2/2'])
+  expect(rerunShards({ ...backend, files: files.slice(0, 1) })).toEqual([])
+  expect(rerunShards({ cwd: 'src', files, flags: onWorkers(4) })).toEqual([])
+})
+
+it('identifies interleaved files and leaves Actions error annotations intact', () => {
+  const error = '::error file=src/auth/otp.test.ts,line=12::Expected 200'
+  expect(shardLine('1/2', '::group::src/auth/otp.test.ts')).toBe('[1/2] src/auth/otp.test.ts')
+  expect(shardLine('2/2', '(fail) sends email')).toBe('[2/2] (fail) sends email')
+  expect(shardLine('1/2', error)).toBe(error)
+  expect(shardLine('2/2', '::endgroup::')).toBeUndefined()
 })

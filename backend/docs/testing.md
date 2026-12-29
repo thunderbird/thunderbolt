@@ -179,7 +179,7 @@ Avoid bare `bun test` at the repo root. It can pick up suites with their own set
 
 On pull requests, [`backend-tests`](../../.github/workflows/ci.yml) runs the suite once and repeats the changed test files five times. On `main`, five runners each run the full suite in a random order. Release version bumps skip CI.
 
-When a PR changes at least two backend test files, Bun splits the repeats between two processes on the same runner. Each file runs five times in one process. The step waits for both processes and fails if either fails. The log shows the second process's output after the first so each seed stays with its results.
+When a PR changes at least two backend test files, Bun splits the repeats between two processes on the same runner. Each file runs five times in one process. The step waits for both processes and fails if either fails. Each process prints its seed before the tests start. Filter the log for `[1/2]` or `[2/2]` to follow one process.
 
 Bun defaults to five seconds per test. CI passes `--timeout 3600000` so the ten-minute limit on each step takes effect first. Setting `--timeout 0` can hang async tests.
 

@@ -515,29 +515,47 @@ describe('syncStatusText', () => {
   const formatters = getFormatters('en')
 
   it('pitches sync when it is off', () => {
-    expect(syncStatusText(i18n, formatters, false, 'disconnected', false, null)).toBe(
+    expect(syncStatusText(i18n, formatters, false, 'disconnected', false, null, null)).toBe(
       'Sync is off. You can enable it in Settings.',
     )
   })
 
   it('reports connecting and offline states', () => {
-    expect(syncStatusText(i18n, formatters, true, 'connecting', false, null)).toBe('Connecting…')
-    expect(syncStatusText(i18n, formatters, true, 'disconnected', false, null)).toBe(
+    expect(syncStatusText(i18n, formatters, true, 'connecting', false, null, null)).toBe('Connecting…')
+    expect(syncStatusText(i18n, formatters, true, 'disconnected', false, null, null)).toBe(
       'Offline. Changes will sync when back online.',
     )
   })
 
   it('reports a fresh sync as "Just synced"', () => {
-    expect(syncStatusText(i18n, formatters, true, 'connected', true, new Date(Date.now() - 5_000))).toBe('Just synced')
+    expect(syncStatusText(i18n, formatters, true, 'connected', true, new Date(Date.now() - 5_000), null)).toBe(
+      'Just synced',
+    )
   })
 
   it('reports an older sync as relative time', () => {
-    expect(syncStatusText(i18n, formatters, true, 'connected', true, new Date(Date.now() - 10 * 60_000))).toBe(
+    expect(syncStatusText(i18n, formatters, true, 'connected', true, new Date(Date.now() - 10 * 60_000), null)).toBe(
       'Synced 10 minutes ago',
     )
   })
 
+  it('reports a running download as Syncing… even after an earlier sync', () => {
+    const text = syncStatusText(i18n, formatters, true, 'connected', true, new Date(Date.now() - 86_400_000), 0.42)
+    expect(text).toBe('Syncing… 42%')
+    expect(text).not.toMatch(/Synced/)
+  })
+
+  it('reports the first download as Syncing… 0%', () => {
+    expect(syncStatusText(i18n, formatters, true, 'connected', false, null, 0)).toBe('Syncing… 0%')
+  })
+
+  it('reports offline ahead of a stale download fraction', () => {
+    expect(syncStatusText(i18n, formatters, true, 'disconnected', true, null, 0.42)).toBe(
+      'Offline. Changes will sync when back online.',
+    )
+  })
+
   it('falls back to Connected before the first sync lands', () => {
-    expect(syncStatusText(i18n, formatters, true, 'connected', false, null)).toBe('Connected')
+    expect(syncStatusText(i18n, formatters, true, 'connected', false, null, null)).toBe('Connected')
   })
 })

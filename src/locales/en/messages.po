@@ -10319,6 +10319,10 @@ msgstr "Synced groups are managed in their identity provider."
 #~ msgid "Synced groups change only in the identity provider."
 #~ msgstr "Synced groups change only in the identity provider."
 
+#: src/components/sidebar-footer.tsx
+msgid "Syncing… {percent}"
+msgstr "Syncing… {percent}"
+
 #: admin/components/audit-event-labels.ts
 #: src/components/theme-toggle-group.tsx
 msgid "System"

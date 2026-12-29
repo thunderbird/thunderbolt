@@ -21,6 +21,8 @@ export type PowerSyncStatusInfo = {
   hasSynced: boolean
   /** Last sync timestamp */
   lastSyncedAt: Date | null
+  /** Progress of the current download, 0–1; null when not downloading */
+  downloadFraction: number | null
 }
 
 const defaultStatus: PowerSyncStatusInfo = {
@@ -30,6 +32,7 @@ const defaultStatus: PowerSyncStatusInfo = {
   isDownloading: false,
   hasSynced: false,
   lastSyncedAt: null,
+  downloadFraction: null,
 }
 
 const mapSyncStatus = (syncStatus: SyncStatus): PowerSyncStatusInfo => {
@@ -50,6 +53,8 @@ const mapSyncStatus = (syncStatus: SyncStatus): PowerSyncStatusInfo => {
     isDownloading: syncStatus.downloading,
     hasSynced: syncStatus.hasSynced ?? false,
     lastSyncedAt: syncStatus.lastSyncedAt ? new Date(syncStatus.lastSyncedAt) : null,
+    // The SDK does not clamp, and compaction between syncs can push it past 1.
+    downloadFraction: syncStatus.downloadProgress ? Math.min(syncStatus.downloadProgress.downloadedFraction, 1) : null,
   }
 }
 

@@ -69,13 +69,15 @@ jobs:
 
   notify:
     needs: cleanup
-    if: ${{ always() && !cancelled() && (needs.cleanup.result == 'success' || needs.cleanup.result == 'failure') }}
+    if: >-
+      always() && !cancelled() && needs.cleanup.result != 'skipped' &&
+      (needs.cleanup.result != 'success' || !inputs.dry_run)
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ needs.cleanup.result == 'failure' && 'failure' || 'success' }}
+      conclusion: ${{ needs.cleanup.result == 'success' && 'success' || 'failure' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

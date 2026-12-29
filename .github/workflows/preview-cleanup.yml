@@ -187,13 +187,19 @@ jobs:
 
   notify:
     needs: [find-orphans, destroy-orphans, summary]
-    if: ${{ always() && !cancelled() && (contains(needs.*.result, 'failure') || (needs.find-orphans.result == 'success' && needs.summary.result == 'success' && needs.find-orphans.outputs.dry_run != 'true' && (needs.destroy-orphans.result == 'success' || needs.find-orphans.outputs.orphans == '[]'))) }}
+    if: >-
+      always() && !cancelled() && (
+        contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
+        (needs.find-orphans.result == 'success' && needs.summary.result == 'success' &&
+        needs.find-orphans.outputs.dry_run != 'true' &&
+        (needs.destroy-orphans.result == 'success' || needs.find-orphans.outputs.orphans == '[]'))
+      )
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+      conclusion: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

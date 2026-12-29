@@ -2,16 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/**
- * The WebMCP contract, as one suite any implementation can be run against.
- *
- * Every case uses the same tool definitions and asserts what the pinned draft
- * says, never what the shim happens to do, so a failure against native means
- * the shim has drifted from the browser or the draft has moved. `webmcp.test.ts`
- * runs it against the shim always and against native WebMCP whenever the
- * runtime has it.
- */
-
 import { describe, expect, it, spyOn } from 'bun:test'
 
 import type { ModelContext, NaturalLanguageProperties, Tool, ToolEvent, ToolManagerTool, WebMcp } from './webmcp'
@@ -23,7 +13,6 @@ const properties = (overrides: Partial<NaturalLanguageProperties> = {}): Natural
   ...overrides,
 })
 
-/** One definition per behavior, shared by every implementation under test. */
 const echoTool = (name = 'echo', overrides: Partial<NaturalLanguageProperties> = {}): ToolManagerTool => ({
   name,
   naturalLanguageProperties: properties(overrides),
@@ -45,21 +34,15 @@ const nextEvent = <E extends Event>(target: EventTarget, type: string): Promise<
 
 const domExceptionNamed = (name: string) => expect.objectContaining({ name })
 
-/**
- * Registers the contract cases. `create` must return a fresh, empty
- * implementation for every case; `cleanup` unregisters anything left behind.
- */
-export const describeWebMcpContract = (label: string, create: () => { webMcp: WebMcp; cleanup: () => void }) => {
+/** Check the WebMCP draft with a fresh tool registry for each case. */
+export const describeWebMcpContract = (label: string, create: () => WebMcp) => {
   describe(`WebMCP contract: ${label}`, () => {
-    /** A fresh implementation whose registrations are undone after the case. */
     const withWebMcp = async (run: (webMcp: WebMcp, signal: AbortSignal) => Promise<void>) => {
-      const { webMcp, cleanup } = create()
       const controller = new AbortController()
       try {
-        await run(webMcp, controller.signal)
+        await run(create(), controller.signal)
       } finally {
         controller.abort()
-        cleanup()
       }
     }
 
@@ -257,7 +240,7 @@ export const describeWebMcpContract = (label: string, create: () => { webMcp: We
 
     it('reports a tool that throws or rejects only as OperationError', () =>
       withWebMcp(async ({ toolManager, modelContext }, signal) => {
-        // The draft lets an implementation log the failure; keep it out of the test output.
+        // Suppress the expected tool error in the test output.
         const warn = spyOn(console, 'warn').mockImplementation(() => {})
         const failing = (name: string, execute: ToolManagerTool['execute']): ToolManagerTool => ({
           name,

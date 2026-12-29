@@ -5,25 +5,8 @@
 import { deTest, expect, test, type Page, type Request, type Route } from './test'
 import { collectPageErrors, loginViaOidc, openSidebarOnMobile } from './helpers'
 
-/**
- * The language picker, asserted on intercepted `X-App-Language`
- * request headers rather than translated UI copy.
- *
- * Every bug this file guards against was a cross-boundary timing bug the unit
- * suite cannot see by construction (see oidc-localization.spec.ts's header):
- * settings hydration publishing `en` over the boot-seeded locale and destroying
- * its localStorage mirror, the schema fallback making an unset setting
- * indistinguishable from an explicit English choice, and a stale mirror
- * surviving a data wipe into the next identity. The races live in the reload
- * and fresh-context sequences, so that is what these tests drive.
- *
- * Where a test has to operate German UI (everything after a switch to Deutsch),
- * it goes through catalog copy deliberately — the same convention as
- * oidc-localization.spec.ts's `Lokalisierung` assertion. The coupled strings
- * are collected in `de` below so a catalog change breaks one constant, not
- * selectors scattered across the file.
- */
-
+// Check the language the server receives on the first request, after a reload and after sign-out.
+// The picker can show the right language even when a request used a stale setting.
 const oidcVitePort = 1421
 const oidcBackendPort = 8002
 const oidcOrigin = `http://localhost:${oidcVitePort}`

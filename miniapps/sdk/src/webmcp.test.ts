@@ -2,18 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/**
- * WebMCP: the contract suite against each implementation, then the install
- * rules that decide which implementation a page gets.
- *
- * Native WebMCP only runs where the runtime has it. Chromium ships it behind an
- * origin trial, and neither happy-dom nor the Playwright build this repo pins
- * implements this draft, so today the native run is skipped. Preservation of a
- * native implementation is tested with a stand-in instead: what can go wrong
- * there is shape, not behavior (mistaking something for native, replacing it,
- * or missing it), and a fake with the right shape exercises all three.
- */
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { describeWebMcpContract, onlyTool } from './webmcp.contract'
@@ -31,7 +19,7 @@ type Globals = { toolManager?: unknown; modelContext?: unknown; permissionsPolic
 const win = window as unknown as Globals
 const doc = document as unknown as Globals
 
-describeWebMcpContract('shim', () => ({ webMcp: createWebMcpShim(), cleanup: () => {} }))
+describeWebMcpContract('shim', createWebMcpShim)
 
 describe('shim executeTool', () => {
   it('detaches from a reused caller signal once each call settles', async () => {
@@ -58,7 +46,7 @@ describe('shim executeTool', () => {
   })
 })
 
-/** A stand-in for a browser implementation: the right shape, and not one of ours. */
+/** happy-dom has no native WebMCP. These stand-ins let us check which implementation the SDK installs. */
 const fakeNativeToolManager = (): ToolManager =>
   Object.assign(new EventTarget(), { registerTool: async () => {}, waitForToolsUntil: () => {} })
 

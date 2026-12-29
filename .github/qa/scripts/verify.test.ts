@@ -1172,14 +1172,18 @@ describe('replay of native flows', () => {
 
   describe('a control run whose driver never started', () => {
     const driver = { passed: false, error: 'Unable to launch app: iOS driver not ready in time' }
+    const deviceInfo = { passed: false, error: 'XCTest returned HTTP 500 for /deviceInfo' }
     const failed = { passed: false, error: 'Assertion is false: "hello" is visible' }
 
-    test('is replaced, and the stack stays healthy once 3 runs counted', async () => {
+    test.each([driver, deviceInfo])('requires three completed runs after $error', async (startup) => {
       await writeNative(makeNative('always', assertFailed))
       const calls: FlowCall[] = []
 
       // Both tries of the first run fail to start the driver; the next three runs pass.
-      const result = await nativeReplay({ 'stack control': [driver, driver], always: [failed, failed, failed] }, calls)
+      const result = await nativeReplay(
+        { 'stack control': [startup, startup], always: [failed, failed, failed] },
+        calls,
+      )
 
       expect(calls.filter((call) => call.title === 'stack control')).toHaveLength(5)
       expect(result.stack_unhealthy).toBeUndefined()
@@ -1574,16 +1578,17 @@ describe('replay of native flows', () => {
     const calls: FlowCall[] = []
 
     const result = await nativeReplay(
-      { always: [driver, failed, failed, failed], stalled: [driver, driver, failed, failed] },
+      { always: [driver, failed, failed, failed], stalled: [driver, driver, failed, failed, failed] },
       calls,
     )
 
     expect(calls.filter((call) => call.title === 'always')).toHaveLength(4)
+    expect(calls.filter((call) => call.title === 'stalled')).toHaveLength(5)
     expect(result.confirmed.map(({ id, replay }) => [id, replay])).toEqual([
       ['always', { failed: 3, runs: 3, error: failed.error }],
+      ['stalled', { failed: 3, runs: 3, inconclusive: 1, error: failed.error }],
     ])
-    // Its second driver failure in a row is a run without the bug.
-    expect(result.flaky.map(({ id, replay: { failed, runs } }) => [id, failed, runs])).toEqual([['stalled', 2, 3]])
+    expect(result.flaky).toEqual([])
   })
 
   test('a flow finding needs a device: replay without one refuses to run', async () => {
@@ -2174,16 +2179,20 @@ describe('native fix verification', () => {
     expect(reran).toMatchObject({ failsWithout: true, passed: true })
   })
 
-  test('a driver that never starts, even on its retry, leaves the verdict inconclusive and never passes', async () => {
-    const asserted = { type: 'assert-failed', evidence: 'never shows' }
-    for (const oracle of [layout, asserted]) {
-      const runs: number[] = []
-      const dead = await verifyNativeFix({ ...base, oracle, patched: device(Array(12).fill(timeout), runs) })
-      expect({ type: oracle.type, ...dead }).toMatchObject({ type: oracle.type, runs: 0, inconclusive: true })
-      expect(dead.passed).toBe(false)
-      expect(runs).toHaveLength(12)
-    }
-  })
+  test.each([timeout, { passed: false, error: 'XCTest returned HTTP 500 for /deviceInfo' }])(
+    'a patch stays inconclusive after repeated $error',
+    async (startup) => {
+      const asserted = { type: 'assert-failed', evidence: 'never shows' }
+      for (const oracle of [layout, asserted]) {
+        const runs: number[] = []
+        // Sign-in can log the same layout problem before Maestro starts the flow.
+        const stopped = { ...startup, layout: ['[qa-layout] ready', nameLine] }
+        const dead = await verifyNativeFix({ ...base, oracle, patched: device(Array(12).fill(stopped), runs) })
+        expect(dead).toMatchObject({ runs: 0, failed: 0, inconclusive: true, passed: false })
+        expect(runs).toHaveLength(12)
+      }
+    },
+  )
 
   test('a patched run without the probe ready line is replaced, and too many of them are inconclusive', async () => {
     const silent = { layout: [] }

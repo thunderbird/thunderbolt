@@ -34,7 +34,7 @@ import {
 } from './findings'
 import { fakeProviderReply, unsupportedRequestMarker } from '../../../e2e/fake-provider'
 import { checkMaestroFlow, flowVars, maestroEnv } from './maestro-flow'
-import { createRunFlow, DeviceLost } from './replay-native'
+import { createRunFlow, DeviceLost, driverDidNotStart } from './replay-native'
 import { cleanLogLine } from './sanitize'
 import type { TranscriptMessage } from './report'
 
@@ -606,7 +606,6 @@ const ranFlow = async (outDir: string, file: FindingFile) => {
     ? `# Run first; a failure here never counts as the bug:\n${signIn}\n# Then, in the same launch:\n${yaml}`
     : yaml
 }
-const driverTimeout = 'iOS driver not ready in time'
 const logOracles = new Set(['console-error', 'page-error', 'http-5xx'])
 
 type Outcome = Pick<VerifiedFinding, 'replay' | 'artifacts'>
@@ -621,11 +620,13 @@ const fromConsoleMark = (text: string) => {
   return at < 0 ? clean : clean.slice(at)
 }
 
+/** Controls and visual checks rely on Maestro's own assertions. */
+const checkFailure = (run: FlowRun) => (run.passed ? undefined : (run.error ?? 'the flow failed'))
+
 /**
  * What in a flow run shows the finding's bug, or undefined. `layout`: a probe line equal to the quoted one, never the
  * ready line, whether or not the flow passed. The log oracles: a new log line holding the normalized evidence. Both
- * compare lines cleaned as the gate showed them, since the explorer quotes those. The rest: the flow failed, unless
- * only its driver failed to start.
+ * compare lines cleaned as the gate showed them, since the explorer quotes those. Other checks use Maestro's result.
  */
 const flowFailure = (oracle: FindingFile['finding']['oracle'], run: FlowRun) => {
   if (oracle.type === 'layout') {
@@ -638,8 +639,7 @@ const flowFailure = (oracle: FindingFile['finding']['oracle'], run: FlowRun) => 
     const line = quoted ? run.logs.find((log) => normalize(fromConsoleMark(log)).includes(quoted)) : undefined
     return line && `logged during the run: ${cleanLogLine(line)}`
   }
-  if (run.passed || run.error?.includes(driverTimeout)) return undefined
-  return run.error ?? 'the flow failed'
+  return checkFailure(run)
 }
 
 /**
@@ -701,9 +701,9 @@ const unreached = (oracle: FindingFile['finding']['oracle']) =>
     : undefined
 
 /**
- * Runs a checked flow three times. A run whose driver did not start is run once more and only the second try counts.
- * A run `inconclusive` marks, one that marks itself inconclusive, or one whose harness sign-in failed, does not count
- * and is replaced, up to `extraRuns` times. With `owed` (the base runs the leg's later findings still need) a run
+ * Runs a checked flow three times. If the driver fails to start twice in a row, the attempt is inconclusive.
+ * We replace inconclusive runs and failed sign-ins up to `extraRuns` times.
+ * With `owed` (the base runs the leg's later findings still need) a run
  * starts only when the clock fits it, and an extra run only when it also fits those, so an early finding's reruns
  * never take a later finding's runs.
  * A run whose emulator dropped off adb never counts (`DeviceLost`). Once the emulator is back, `restartLost` starts
@@ -728,7 +728,7 @@ const threeRuns = async (
   const runOnce = async (named: string) => {
     const once = () => runFlow(yaml, outDir, next(), session, signIn, named, needsTree)
     const first = await once()
-    return first.error?.includes(driverTimeout) ? once() : first
+    return driverDidNotStart(first.error) ? once() : first
   }
   /** Undefined when the emulator dropped off adb and is back. A lost run is never timed, so it does not size the leg. */
   const attempt = async (tries: number) => {
@@ -757,7 +757,7 @@ const threeRuns = async (
       outcome.replay.reason = emulatorLost
       break
     }
-    if (run.signInFailed || run.inconclusive || inconclusive?.(run)) {
+    if (run.signInFailed || run.inconclusive || driverDidNotStart(run.error) || inconclusive?.(run)) {
       outcome.replay.inconclusive = (outcome.replay.inconclusive ?? 0) + 1
       continue
     }
@@ -822,8 +822,8 @@ const replayFlows = async (
       device,
       { yaml: check.yaml, needsTree: false },
       'control',
-      (run) => (run.passed ? undefined : (run.error ?? 'the flow failed')),
-      (run) => run.error?.includes(driverTimeout) === true,
+      checkFailure,
+      undefined,
       3 * flows.size,
       { restartLost: true },
     )
@@ -883,10 +883,6 @@ export const nativeVerdictLine = (verdict: NativeVerify) => {
   const { fp, platform, runs, failed, passed, inconclusive, failsWithout, passesWith } = verdict
   return JSON.stringify({ fp, platform, runs, failed, passed, inconclusive, failsWithout, passesWith })
 }
-
-/** The fix agent's visual check has no finding, so only its own Maestro assertions fail a run. */
-const checkFailure = (run: FlowRun) =>
-  run.passed || run.error?.includes(driverTimeout) ? undefined : (run.error ?? 'the flow failed')
 
 /** The oracles whose evidence arrives through the WebView log, with the probe's ready line. */
 const webviewOracles = new Set(['layout', 'console-error', 'page-error'])

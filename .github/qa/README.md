@@ -393,8 +393,10 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    A `layout` run fails when the probe (or a tree rule) logs the quoted `[qa-layout]` line during it, a `console-error`, `page-error` or `http-5xx` run when a new WebView or backend log
    line holds the evidence (cut at the console mark and normalized like the fingerprint), any other run when the flow
    fails. Both sides are compared as the gate showed them to the explorer (`cleanLogLine` in `sanitize.ts`: secrets
-   hidden, foreign links removed). A run whose driver did not start (`iOS driver not ready in time`) is run once more and never counts as the
-   bug. A `layout` or log-oracle run whose flow failed before the quoted line showed never reached the screen: it is
+   hidden, foreign links removed). If the iOS driver times out or XCTest returns HTTP 500 for `/deviceInfo` during
+   startup, QA retries once. Maestro can stay open after the HTTP error kills its main thread, so QA stops it
+   before retrying. If the driver still fails to start, the attempt is inconclusive even if sign-in logged the bug.
+   A `layout` or log-oracle run whose flow failed before the quoted line showed never reached the screen: it is
    inconclusive and run again, at most 3 extra runs per finding. The finding is confirmed when the line shows in 3 of
    3 conclusive runs (2 of 3 for the real-AI charters and for a `layout` oracle, whose measurements vary with the
    keyboard animation's timing), and flaky when fewer than 3 runs are conclusive after the

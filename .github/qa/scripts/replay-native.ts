@@ -24,7 +24,13 @@ export const defaultRunFlowTiming: RunFlowTiming = { probeWaitMs: 1200, adbProbe
 
 const nativeSh = join(import.meta.dir, 'native.sh')
 const driverTimeout = 'iOS driver not ready in time'
+const deviceInfoError = 'XCTest returned HTTP 500 for /deviceInfo'
 const androidVideo = '/sdcard/qa-replay.mp4'
+
+/** Neither startup error tells us whether the app passed the flow. */
+export const driverDidNotStart = (error?: string) =>
+  error === deviceInfoError || error?.includes(driverTimeout) === true
+
 /** The step of a run during which adb lost the emulator. */
 type Phase = 'install' | 'flow' | 'tree dump'
 
@@ -198,13 +204,44 @@ export const createRunFlow = (opts: {
     const webviewStart = Bun.file(webviewLog).size
     const backendStart = Bun.file(backendLog).size
     const email = `qa-replay-${Date.now()}-${run}@thunderbolt.test`
+    const discard = async () => {
+      recorder.kill()
+      await recorder.exited
+      await rm(dir, { recursive: true, force: true })
+    }
+    const runMaestro = async (file: string) => {
+      const proc = Bun.spawn(['maestro', '--udid', deviceId, 'test', '-e', `EMAIL=${email}`, file], {
+        env: { ...getDefaultEnvironment(), ...maestroEnv() },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const stdout = new Response(proc.stdout).text()
+      let stderr = ''
+      for await (const chunk of proc.stderr.pipeThrough(new TextDecoderStream())) {
+        stderr += chunk
+        // Maestro's main thread died before the first command, but other JVM threads can keep the job alive.
+        if (
+          ios &&
+          stderr.includes('Exception in thread "main" UnknownFailure(') &&
+          stderr.includes('/deviceInfo failed, code: 500,') &&
+          stderr.includes('at maestro.orchestra.Orchestra.initJsEngine(')
+        ) {
+          proc.kill('SIGKILL')
+          await Promise.all([proc.exited, stdout])
+          return { exitCode: 1, output: deviceInfoError }
+        }
+      }
+      return { exitCode: await proc.exited, output: stripVTControlCharacters(`${await stdout}${stderr}`).trim() }
+    }
     const maestro = async (name: string, yaml: string) => {
       const file = join(dir, name)
-      await Bun.write(file, yaml)
-      return $`maestro --udid ${deviceId} test -e EMAIL=${email} ${file}`
-        .env({ ...getDefaultEnvironment(), ...maestroEnv() })
-        .quiet()
-        .nothrow()
+      try {
+        await Bun.write(file, yaml)
+        return await runMaestro(file)
+      } catch (error) {
+        await discard()
+        throw error
+      }
     }
     // A separate test in the same launch, so a failed sign-in is known to be the harness's.
     const signedIn = signIn === undefined ? undefined : await maestro('sign-in.yaml', signIn)
@@ -212,19 +249,19 @@ export const createRunFlow = (opts: {
     const result = signedIn && signInFailed ? signedIn : await maestro('flow.yaml', flowYaml)
     /** The run never counts: what it recorded is dropped before the emulator is brought back. */
     const drop = async (state: 'lost' | 'unclear', phase: Phase) => {
-      recorder.kill()
-      await recorder.exited
-      await rm(dir, { recursive: true, force: true })
+      await discard()
       return uncounted(state, phase, label)
     }
     const afterFlow = !ios && result.exitCode !== 0 ? await probe() : 'online'
     if (afterFlow !== 'online') return drop(afterFlow, 'flow')
-    const output = stripVTControlCharacters(`${result.stdout}${result.stderr}`).trim()
-    const driverFailed = result.exitCode !== 0 && output.includes(driverTimeout)
+    // The startup message can precede a long stack trace.
+    const { output } = result
+    const error =
+      result.exitCode === 0 ? undefined : output.includes(driverTimeout) ? driverTimeout : output.slice(-1_500)
     await Bun.sleep(probeWaitMs)
     // A run that never counts skips the dump, which would only eat into the leg's time. So does an iOS run whose proof
     // reads no tree line. Android keeps it: a failed dump is one way a lost emulator shows.
-    const skipTree = signInFailed || driverFailed || (ios && !needsTree)
+    const skipTree = signInFailed || driverDidNotStart(error) || (ios && !needsTree)
     const tree = skipTree ? [] : await treeLines(deviceId, platform)
     // A dump that failed because adb lost the emulator would let even a passed run count with no layout evidence.
     const afterTree = !ios && !tree ? await probe() : 'online'
@@ -241,8 +278,7 @@ export const createRunFlow = (opts: {
     return {
       signInFailed,
       passed: result.exitCode === 0,
-      // The whole output, not its tail: a long trace after the driver error must not hide it from the retry.
-      error: result.exitCode === 0 ? undefined : driverFailed ? driverTimeout : output.slice(-1_500),
+      error,
       video,
       layout: [
         ...webview

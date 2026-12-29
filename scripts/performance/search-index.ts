@@ -6,7 +6,13 @@
 import assert from 'node:assert/strict'
 import { parseArgs } from 'node:util'
 import { Database } from 'bun:sqlite'
-import { buildBackfillSql, buildCreateSql, buildDropSql, buildTriggerSql } from '../../src/search/fts-setup'
+import {
+  buildBackfillSql,
+  buildDropSql,
+  buildRemoveSql,
+  buildSchemaSql,
+  buildTriggerSql,
+} from '../../src/search/fts-setup'
 import { planSearchQuery } from '../../src/search/query-plan'
 import { searchEntities } from '../../src/search/registry'
 import { buildSearchStatement } from '../../src/search/use-search'
@@ -41,21 +47,26 @@ const measure = (operation: () => void, count = samples) => {
   return { medianMs: percentile(samplesMs, 0.5)!, samplesMs }
 }
 
-/** Reproduce the prior trigger behavior without copying the current schema or backfill implementation. */
-const referenceTrigger = (sql: string) => sql.replace(/( AFTER UPDATE ON \S+) WHEN .+? BEGIN /, '$1 BEGIN ')
+/**
+ * Reproduce the prior removal, which found the FTS row by its UNINDEXED `id` and
+ * `entity_type` columns (a full scan) instead of through the key map's rowid.
+ */
+const referenceTrigger = (sql: string) =>
+  sql.replace(/rowid = \(SELECT fts_rowid FROM search_index_keys WHERE (.+?)\)/g, '$1')
 
-/** Install the actual index and triggers; the reference differs only by removing UPDATE's WHEN guard. */
-const rebuildIndex = (db: Database, guarded: boolean) => {
+/** Install the actual index and triggers; the reference differs only in how a removal finds its FTS row. */
+const rebuildIndex = (db: Database, keyMapped: boolean) => {
   db.transaction(() => {
-    for (const statement of buildDropSql()) {
+    for (const statement of [...buildDropSql(), ...buildSchemaSql()]) {
       db.run(statement)
     }
-    db.run(buildCreateSql())
     for (const config of searchEntities) {
       for (const statement of buildTriggerSql(config, internalName(config.tableName))) {
-        db.run(guarded ? statement : referenceTrigger(statement))
+        db.run(keyMapped ? statement : referenceTrigger(statement))
       }
-      db.run(buildBackfillSql(config, internalName(config.tableName)))
+      for (const statement of buildBackfillSql(config, internalName(config.tableName))) {
+        db.run(statement)
+      }
     }
   })()
 }
@@ -89,12 +100,12 @@ const seed = (db: Database, messageCount: number) => {
   })()
 }
 
-/** Compare non-searchable writes, genuine content changes, search reads and the one-time index rebuild. */
-const run = (messageCount: number, guarded: boolean) => {
+/** Compare non-searchable writes, genuine content changes, chat soft-deletes, search reads and the index rebuild. */
+const run = (messageCount: number, keyMapped: boolean) => {
   const db = new Database(':memory:')
   try {
     seed(db, messageCount)
-    rebuildIndex(db, guarded)
+    rebuildIndex(db, keyMapped)
     const target = idAt('message', messageCount - 1)
     const targetChat = idAt('chat', messageCount / 50 - 1)
     const updateMetadata = db.prepare(
@@ -125,24 +136,36 @@ const run = (messageCount: number, guarded: boolean) => {
       queryPlan.finalize()
       return result
     })
-    const rebuild = measure(() => rebuildIndex(db, guarded), Math.min(samples, 3))
+    const rebuild = measure(() => rebuildIndex(db, keyMapped), Math.min(samples, 3))
     for (const search of searches) {
       const statement = buildSearchStatement(planSearchQuery(search.query))
       assert.deepEqual(db.query(statement.sql).all(...statement.parameters), search.results)
     }
+    const softDeleteMessages = db.prepare(
+      "UPDATE ps_data__chat_messages SET data=json_set(data, '$.deleted_at', 'now') WHERE id BETWEEN ? AND ?",
+    )
+    let deletedChats = 0
+    const softDeleteChat = measure(
+      () => {
+        const first = deletedChats++ * 50
+        db.transaction(() => softDeleteMessages.run(idAt('message', first), idAt('message', first + 49)))()
+      },
+      Math.min(samples, messageCount / 50),
+    )
+    softDeleteMessages.finalize()
+    const [ftsDelete] = buildRemoveSql(searchEntities.find(({ type }) => type === 'message')!, '?')
     return {
       messageCount,
       chatCount: messageCount / 50,
       bodyCharacters: body.length,
-      guarded,
+      keyMapped,
       metadata,
       context,
       content,
+      softDeleteChat,
       rebuild,
       searches,
-      deletePlan: db
-        .query('EXPLAIN QUERY PLAN DELETE FROM search_index WHERE id = ? AND entity_type = ?')
-        .all(target, 'message'),
+      deletePlan: db.query(`EXPLAIN QUERY PLAN ${keyMapped ? ftsDelete : referenceTrigger(ftsDelete)}`).all(target),
     }
   } finally {
     db.close()
@@ -151,12 +174,12 @@ const run = (messageCount: number, guarded: boolean) => {
 
 const results = messageCounts.flatMap((count) => {
   const reference = run(count, false)
-  const guarded = run(count, true)
+  const keyMapped = run(count, true)
   assert.deepEqual(
-    guarded.searches.map(({ results }) => results),
+    keyMapped.searches.map(({ results }) => results),
     reference.searches.map(({ results }) => results),
   )
-  return [reference, guarded]
+  return [reference, keyMapped]
 })
 const report = {
   runtime: `Bun ${Bun.version}`,

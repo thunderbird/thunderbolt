@@ -153,7 +153,7 @@ export const useHydrateChatStore = ({
       // Pass `selectedAgent.id` so a brand-new thread is created with the user's
       // currently-selected agent — otherwise the row would default to `null`
       // and a reload would silently fall back to the built-in agent.
-      const thread = await getOrCreateChatThread(db, id, session.selectedModel.id, {
+      const thread = await getOrCreateChatThread(db, id, {
         agentId: session.selectedAgent.id,
         // Stamped here rather than at navigation time: the row is created lazily
         // on this first save, so both must ride the session to reach it.

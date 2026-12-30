@@ -5,9 +5,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
 import { getDb } from '@/db/database'
-import { chatMessagesTable, chatThreadsTable, modelsTable, projectsTable } from '@/db/tables'
+import { chatMessagesTable, chatThreadsTable, projectsTable } from '@/db/tables'
 import { eq, sql } from 'drizzle-orm'
-import type { Model } from '@/types'
 import { getOrCreateChatThread } from './chat-threads'
 import { setupTestDatabase, teardownTestDatabase } from './test-utils'
 import {
@@ -39,7 +38,7 @@ beforeEach(async () => {
   await db.delete(chatThreadsTable)
 })
 
-/** Insert a bare chat thread; the DAL's createChatThread needs a Model. */
+/** Insert a bare chat thread. */
 const seedThread = async (projectId: string | null) => {
   const id = uuidv7()
   await getDb().insert(chatThreadsTable).values({ id, title: 'T', projectId })
@@ -216,12 +215,11 @@ describe('new chat started inside a project', () => {
   it('stamps the project onto the lazily-created thread row', async () => {
     const db = getDb()
     const project = await createProject(db, { name: 'P' })
-    const model = (await db.select().from(modelsTable).limit(1))[0] as Model
 
     // Mirrors the hydration path: the row does not exist until the first message
     // save, at which point the session's projectId must reach it.
     const threadId = uuidv7()
-    const thread = await getOrCreateChatThread(db, threadId, model.id, { projectId: project.id })
+    const thread = await getOrCreateChatThread(db, threadId, { projectId: project.id })
 
     expect(thread.projectId).toBe(project.id)
     expect(await getProjectChatThreads(db, project.id)).toHaveLength(1)
@@ -229,8 +227,7 @@ describe('new chat started inside a project', () => {
 
   it('leaves a chat started outside any project unassigned', async () => {
     const db = getDb()
-    const model = (await db.select().from(modelsTable).limit(1))[0] as Model
-    const thread = await getOrCreateChatThread(db, uuidv7(), model.id)
+    const thread = await getOrCreateChatThread(db, uuidv7())
     expect(thread.projectId).toBeNull()
   })
 
@@ -238,12 +235,11 @@ describe('new chat started inside a project', () => {
     const db = getDb()
     const a = await createProject(db, { name: 'A' })
     const b = await createProject(db, { name: 'B' })
-    const model = (await db.select().from(modelsTable).limit(1))[0] as Model
     const threadId = uuidv7()
-    await getOrCreateChatThread(db, threadId, model.id, { projectId: a.id })
+    await getOrCreateChatThread(db, threadId, { projectId: a.id })
 
     // Second call finds the row and returns it untouched.
-    const again = await getOrCreateChatThread(db, threadId, model.id, { projectId: b.id })
+    const again = await getOrCreateChatThread(db, threadId, { projectId: b.id })
     expect(again.projectId).toBe(a.id)
   })
 })

@@ -53,6 +53,8 @@ bun run test:scim-load
 
 `bun run test` runs the app and admin tests, then the shared, script and deployment tests listed in [package.json](../../../package.json). Its last step runs `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts ports-to-start.test.ts`. These helper tests need their own step because Bun excludes `e2e/` from root discovery and Playwright collects only `*.spec.ts`.
 
+The app and admin tests each use three Bun workers. Each worker reuses modules across files, so the same random seed can give a different file order. To run one file in a single process, use `bun test --cwd=src ./lib/error-utils.test.ts --timeout 5000`.
+
 ### AWS deployment routing
 
 `cd deploy/pulumi && bun run test && bun run typecheck` checks the Pulumi stack with mocked cloud resources; it does not deploy anything or need AWS credentials. CI runs this suite when `deploy/pulumi/**` changes. The ALB test verifies marketing stays separate from API hosts, including the retired contact path, and checks path-based fallback. The root suite's release-workflow checks ensure preview marketing images do not send inquiries to the AI backend.

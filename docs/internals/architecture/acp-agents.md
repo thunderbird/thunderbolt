@@ -371,8 +371,8 @@ as a `managed-acp` agent pointing at `/v1/haystack/ws?agent=<id>`
 
 - **Granted like any org agent.** `listMemberAgents` lists a pipeline while a grant reaches one of
   the member's groups and the agent and its connection are on and not removed. Admins register
-  pipelines in the Agents screen. There are no prices and no usage metering for them, but the member's
-  monthly usage limit still gates each prompt (see the wire below).
+  pipelines in the Agents screen. There are no prices and no usage metering for them, and the member's
+  monthly usage limit doesn't apply to them.
 - **Capabilities are static.** The agent's capabilities come from the adapter's own `initialize`
   response (`haystackInitializeResponse`), not from a probe. It advertises `queryOnly`.
 - **Files are agent-scoped.** Citation file ids are `<agentId>.<fileId>`, in both
@@ -401,10 +401,6 @@ half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
   The same check runs again before every turn, so a grant, agent or connection turned off while
   the socket is open stops the next prompt. The server gets the connection's workspace URL and
   key, read with `readOrgSecretForUrl`.
-- Every `session/prompt` first checks the member's monthly usage limit (`usageLimitReached`). A member
-  at the limit gets a JSON-RPC error with code -32029 and `data` set to `usageLimitRefusal`, and the
-  pipeline is never called. A lookup that throws answers that prompt with -32603, logged as
-  `haystack_usage_limit_lookup_failed`. See [org-resources.md](org-resources.md#usage-limits).
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry
   is deliberately _not_, keeping it out of `WebSocket.protocol` and proxy response logs.
 

@@ -833,8 +833,12 @@ msgstr "A little continuity"
 #~ msgstr "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
 
 #: admin/screens/usage/usage-limits-tab.tsx
-msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
-msgstr "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+#~ msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+#~ msgstr "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, except with pipelines, and it resets on the 1st of each month (UTC)."
+msgstr "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, except with pipelines, and it resets on the 1st of each month (UTC)."
 
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "A new 24-word recovery phrase will be generated and shown to you once. Your current phrase will stop working immediately. Your synced data is unaffected. To continue, we’ll email you a verification code."
@@ -7144,8 +7148,12 @@ msgid "New Task"
 msgstr "New Task"
 
 #: admin/screens/usage/member-usage-detail.tsx
-msgid "New turns stop at the limit. It resets on {resetsOn}."
-msgstr "New turns stop at the limit. It resets on {resetsOn}."
+msgid "New turns stop at the limit, except with pipelines. It resets on {resetsOn}."
+msgstr "New turns stop at the limit, except with pipelines. It resets on {resetsOn}."
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "New turns stop at the limit. It resets on {resetsOn}."
+#~ msgstr "New turns stop at the limit. It resets on {resetsOn}."
 
 #: src/widgets/ask/display.tsx
 msgid "Next"

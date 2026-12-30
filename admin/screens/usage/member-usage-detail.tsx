@@ -43,7 +43,7 @@ const LimitSource = ({ row }: { row: UsageMemberRow }) => {
           {limit} per month, set by the {group} group.
         </Trans>
       )}{' '}
-      <Trans>New turns stop at the limit. It resets on {resetsOn}.</Trans>
+      <Trans>New turns stop at the limit, except with pipelines. It resets on {resetsOn}.</Trans>
     </>
   )
 }

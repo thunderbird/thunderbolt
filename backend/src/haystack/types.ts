@@ -123,6 +123,4 @@ export type HaystackSessionContext = {
    * turn never poisons subsequent turns on the same session.
    */
   currentTurnAbort: AbortController | null
-  /** Counts `session/cancel`s, so a prompt still waiting on its usage-limit lookup sees one that arrived meanwhile. */
-  cancels: number
 }

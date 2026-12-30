@@ -853,7 +853,11 @@ msgstr "Un peu de continuité"
 #~ msgstr ""
 
 #: admin/screens/usage/usage-limits-tab.tsx
-msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+#~ msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+#~ msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, except with pipelines, and it resets on the 1st of each month (UTC)."
 msgstr ""
 
 #: src/settings/encryption/change-recovery-key-section.tsx
@@ -7152,8 +7156,12 @@ msgid "New Task"
 msgstr "Nouvelle tâche"
 
 #: admin/screens/usage/member-usage-detail.tsx
-msgid "New turns stop at the limit. It resets on {resetsOn}."
+msgid "New turns stop at the limit, except with pipelines. It resets on {resetsOn}."
 msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "New turns stop at the limit. It resets on {resetsOn}."
+#~ msgstr ""
 
 #: src/widgets/ask/display.tsx
 msgid "Next"

@@ -205,14 +205,14 @@ and the group's name for a member who gets a group's limit. To give that member 
 **Custom amount**; it replaces the group's limit for them.
 
 - **What counts.** Every turn **Usage** counts: your agents and the managed models, at the prices you set.
-  Pipelines have no price, so they add nothing, but a member at the limit can't use them either.
+  Pipelines have no price, so they add nothing, and the limit never blocks them.
 - **The month.** The UTC calendar month. It resets on the 1st at 00:00 UTC.
 - **Member or group.** A limit on the member wins, even when it is lower than a group's. Without one, the
   highest limit among the member's groups applies, local and synced groups alike. Without either, there
   is no limit. There is no organization-wide default.
-- **At the limit.** A member at or above 100% can't start a new turn with an organization agent, a
-  pipeline or a managed model until the month resets or you raise the limit. A turn already running
-  finishes, so spend can pass the limit by that turn's cost.
+- **At the limit.** A member at or above 100% can't start a new turn with an organization agent or a
+  managed model until the month resets or you raise the limit. A turn already running finishes, so
+  spend can pass the limit by that turn's cost.
 - **What members see.** Nothing, unless you turn on **Show usage to members** in **Usage** → **Settings**.
   Then each member sees, under **Your usage** in the account menu, the percentage they have used of each
   limit that applies to them (the last 5 hours, the last 7 days and this month) and the date the monthly

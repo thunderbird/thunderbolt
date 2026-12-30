@@ -103,8 +103,8 @@ export const UsageLimitsTab = () => {
     <div className="flex flex-col gap-4">
       <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
         <Trans>
-          A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and
-          it resets on the 1st of each month (UTC).
+          A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit,
+          except with pipelines, and it resets on the 1st of each month (UTC).
         </Trans>
       </p>
       <div className="flex flex-wrap gap-2">

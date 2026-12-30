@@ -1,0 +1,136 @@
+name: Nightly Sync Scale
+
+# A new and a returning device catching up on a large synced account (docs/internals/development/performance.md,
+# "Sync at scale"), every night and on pull requests that change the harness. The nightly runs the full agent-heavy
+# profile and the heavy profile at 2000 chats; the full 20k-chat heavy account runs on dispatch or locally. Every run
+# needs its report; only the scheduled nightly checks the limits in scripts/performance/sync-scale-baseline.json. It
+# gates nothing: the release waits only on Nightly E2E.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'Profile to run (nightly: agent-heavy plus heavy at 2000 chats)'
+        type: choice
+        options:
+          - nightly
+          - agent-heavy
+          - heavy
+        default: nightly
+      chats:
+        description: 'Chat count (blank: the profile default; ignored for nightly)'
+        type: string
+        default: ''
+      history:
+        description: 'Partial saves per assistant message'
+        type: string
+        default: '1'
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - '.github/workflows/nightly-sync-scale.yml'
+      - 'e2e/perf/**'
+      - 'e2e/sync-proxy.ts'
+      - 'scripts/performance/sync-scale-*'
+      - 'scripts/performance/compare.ts'
+      - 'playwright.sync-scale.config.ts'
+
+concurrency:
+  group: nightly-sync-scale-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  sync-scale:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    # The nightly pair is about 10 minutes on a laptop and slower here. Each wait inside a run is capped below the job's
+    # limit (40 minutes each for the two nightly runs, 300 for one dispatched run), so a stall fails the test with a
+    # message and leaves its output to upload instead of the job being cancelled.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 360 || 120 }}
+    env:
+      SYNC_SCALE_TIMEOUT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && 300 || 40 }}
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_PROFILE: ${{ inputs.profile }}
+      INPUT_CHATS: ${{ inputs.chats }}
+      INPUT_HISTORY: ${{ inputs.history }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          cd backend && bun install --frozen-lockfile
+
+      - name: Install Playwright browser
+        timeout-minutes: 3
+        run: bun run browsers:install
+
+      # Same harness start as the local run. Every run needs its report; only the scheduled nightly checks the limits, and
+      # each of its runs is checked even when an earlier one failed.
+      - name: Run sync-scale and check the budget
+        run: |
+          if [ -z "$INPUT_PROFILE" ] || [ "$INPUT_PROFILE" = nightly ]; then
+            runs=("agent-heavy " "heavy 2000")
+          else
+            runs=("$INPUT_PROFILE $INPUT_CHATS")
+          fi
+          status=0
+          for run in "${runs[@]}"; do
+            read -r profile chats <<< "$run"
+            echo "::group::$profile ${chats:-default chats}"
+            SYNC_SCALE_PROFILE="$profile" SYNC_SCALE_CHATS="$chats" SYNC_SCALE_HISTORY="${INPUT_HISTORY:-1}" \
+              bun run perf:sync-scale || status=1
+            report=$(find qa-out-performance -name "sync-scale-$profile-*.json" 2>/dev/null | head -n 1 || true)
+            if [ -z "$report" ]; then
+              status=1
+            elif [ "$EVENT_NAME" = schedule ]; then
+              bun run perf:compare -- --budget scripts/performance/sync-scale-baseline.json "$report" || status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+      - name: Disk space after a failure
+        if: failure()
+        run: |
+          df -h
+          du -sh "${RUNNER_TEMP:-/tmp}"/sync-scale-* /tmp/sync-scale-* 2>/dev/null || true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sync-scale-reports
+          path: |
+            qa-out-performance/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  notify:
+    needs: sync-scale
+    if: >-
+      always() && !cancelled() && github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.sync-scale.result == 'success' || needs.sync-scale.result == 'failure' || needs.sync-scale.result == 'cancelled')
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/notify-on-failure.yml
+    with:
+      # A job that hit its time limit is cancelled; on a schedule that is a dead nightly, so it alerts like a failure.
+      conclusion: ${{ needs.sync-scale.result == 'success' && 'success' || 'failure' }}
+    secrets:
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

@@ -644,7 +644,8 @@ export const testOrgProviderConnection = async (
     return testDeploymentConnection(database, saved, { url, expectedUrl, apiKey }, deps)
   }
   if (!saved || apiKey !== undefined) {
-    if (!isOrgAdminCreatableProvider(provider)) {
+    // A saved URL passed its own provider's rules, so it never stands in for another provider's.
+    if (!isOrgAdminCreatableProvider(provider) || (saved && saved.provider !== provider)) {
       throw orgInvalidRequest()
     }
     const isSavedUrl = saved && url !== undefined && isStoredOrgUrl(url, saved.url)

@@ -558,6 +558,17 @@ describe('org provider connections', () => {
       expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
     })
 
+    it('never lends its saved URL to a typed-key test of another provider', async () => {
+      const { id } = await createOllama()
+      const { seen, upstream } = dialled()
+      const input = { provider: 'haystack', connectionId: id, url: ollamaUrl, apiKey: otherKey }
+      expect(await thrown(() => testOrgProviderConnection(db, input, upstream))).toMatchObject({
+        statusCode: 422,
+        body: { code: 'ORG_INVALID_REQUEST' },
+      })
+      expect(seen).toEqual([])
+    })
+
     it('can be tested before it is saved', async () => {
       const { seen, upstream } = dialled()
       expect(

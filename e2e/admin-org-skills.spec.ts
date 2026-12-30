@@ -60,6 +60,8 @@ test('an admin adds a skill and a member chat with the built-in agent uses it', 
   try {
     await page.goto('/admin/thunderbolt/skills')
     await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
+    // An empty list replaces the New Skill button with Create your first skill.
+    await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0)
     await page.getByRole('button', { name: /^(New Skill|Create your first skill)$/ }).click()
     await page.getByRole('textbox', { name: 'Name' }).fill(skill.label)
     await expect(page.getByRole('textbox', { name: 'Slug' })).toHaveValue(skill.name)

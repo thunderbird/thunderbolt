@@ -393,6 +393,8 @@ It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipel
 
 [`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox. Only the consumer backend uses PostgreSQL and PowerSync. Each other backend uses its own PGlite database so that the OIDC tests can reach the real provider even when the consumer backend has saved the fake provider's URL.
 
+The admin and consumer projects use the local fake provider. The `extended-real-*` projects make paid requests through the OIDC backend. Set `ANTHROPIC_API_KEY` and `TINFOIL_API_KEY` for those tests. To use a different Tinfoil endpoint, set `TINFOIL_ENCLAVE_URL`. The link preview test also needs `EXA_API_KEY` to fetch the page.
+
 The Linux suite runs one worker per job. The `sso` job runs `oidc-*`, `saml-*` and `min-version-gate-*`. The `admin` job runs `admin-*` except `admin-narrow`, since each device sets its own width. The `consumer` job runs every other project, including the real-provider and sync tests. The failure alert names the group, for example `e2e / linux (sso)`.
 
 The macOS job runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.

@@ -14,7 +14,10 @@ const openFilters = (page: Page) => page.getByRole('button', { name: /^Filters/ 
 
 const pick = async (page: Page, filter: string, option: string) => {
   await page.getByRole('combobox', { name: filter }).click()
-  await page.getByRole('option', { name: option, exact: true }).click()
+  const item = page.getByRole('option', { name: option, exact: true })
+  // In Firefox, the menu can scroll between mouse down and mouse up.
+  await item.hover()
+  await item.click()
 }
 
 const searchPlaceholder = 'Search people, resources or events'

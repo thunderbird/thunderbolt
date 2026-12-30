@@ -19,6 +19,8 @@ test(
   'an admin registers an agent for a group, whose members see it and others do not',
   { tag: '@narrow' },
   async ({ page, adminApi, memberPage }) => {
+    // Two sign-ins and the page loads before and after revocation can take over a minute in Firefox.
+    test.slow()
     const [granted, outsider] = await Promise.all([memberInNewGroup(memberPage, adminApi), memberPage()])
     const { title, url } = uniqueAgentUrl()
 

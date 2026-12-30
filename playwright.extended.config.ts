@@ -84,11 +84,10 @@ export default defineConfig({
     .map((server) => {
       if (!server.command?.startsWith('cd backend')) return server
       // Only consumer needs PowerSync. Sharing its database would give the OIDC tests the fake provider's URL.
-      const isConsumer = server.env?.AUTH_MODE === 'consumer'
       const env = {
         ...server.env,
-        ...(isConsumer && databaseEnv),
-        ANTHROPIC_API_KEY: isConsumer ? 'e2e-fake-provider-key' : (process.env.ANTHROPIC_API_KEY ?? ''),
+        ...(server.env?.AUTH_MODE === 'consumer' && databaseEnv),
+        ANTHROPIC_API_KEY: server.env?.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '',
         TINFOIL_API_KEY: process.env.TINFOIL_API_KEY ?? '',
         TINFOIL_ENCLAVE_URL: process.env.TINFOIL_ENCLAVE_URL ?? '',
         EXA_API_KEY: process.env.EXA_API_KEY ?? '',

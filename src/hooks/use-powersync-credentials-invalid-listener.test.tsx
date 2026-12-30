@@ -2,17 +2,21 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { buildFetchOptions } from '@/contexts/auth-context'
 import { getDevice } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
+import { handleCredentialsInvalidIfNeeded, powersyncCredentialsInvalid } from '@/db/powersync/connector'
 import { devicesTable } from '@/db/tables'
 import { getAuthToken, setAuthToken } from '@/lib/auth-token'
-import { createClient } from '@/lib/http'
+import { createAuthenticatedClient, createClient } from '@/lib/http'
 import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { getClock } from '@/testing-library'
 import { eq } from 'drizzle-orm'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { takeUndeliveredCredentialsInvalid } from '@/lib/held-credentials-invalid'
+import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
+import { getSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { showSignInModalEvent, signInSuccessEvent } from './use-credential-events'
 import { usePowerSyncCredentialsInvalidListener } from './use-powersync-credentials-invalid-listener'
 import { getDb } from '@/db/database'
@@ -170,6 +174,231 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       window.removeEventListener(showSignInModalEvent, signInModalListener)
     })
 
+    it('records that the session ended, naming the cached account', () => {
+      setAuthToken(authToken)
+      setCachedSession({
+        user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false },
+        session: { token: authToken },
+      })
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('names the account when a null session cleared the cache before the 401 arrived', () => {
+      setAuthToken(authToken)
+      setCachedSession({
+        user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false },
+        session: { token: authToken },
+      })
+      clearCachedSession()
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('names the account of a cache from an earlier launch that a null session cleared', () => {
+      setAuthToken('earlier-launch-token')
+      // Written by an earlier launch, so this one only reads it when it clears it.
+      localStorage.setItem(
+        'thunderbolt_session_cache',
+        JSON.stringify({
+          user: { id: 'user-1', email: 'grace@example.com' },
+          session: { token: 'earlier-launch-token' },
+        }),
+      )
+      clearCachedSession()
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'grace@example.com' })
+    })
+
+    it('never names the account a cache still held for the previous token', () => {
+      setAuthToken('older-token')
+      setCachedSession({ user: { id: 'user-a', email: 'a@example.com' }, session: { token: 'older-token' } })
+      setAuthToken(authToken)
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired' })
+    })
+
+    it('never names the account an older token was cached for', () => {
+      setAuthToken('older-token')
+      setCachedSession({ user: { id: 'user-a', email: 'a@example.com' }, session: { token: 'older-token' } })
+      clearCachedSession()
+      setAuthToken(authToken)
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired' })
+    })
+
+    it('records no ended session for an anonymous account whose cache a null session cleared', () => {
+      setAuthToken(authToken)
+      setCachedSession({ user: { id: 'anon', isAnonymous: true }, session: { token: authToken } })
+      clearCachedSession()
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toBeNull()
+    })
+
+    it('keeps the note the boot check already wrote', () => {
+      setAuthToken(authToken)
+      markSessionEnded('ada@example.com')
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+      expect(getAuthToken()).toBeNull()
+    })
+
+    it('records no ended session when no token was stored (another tab signed out)', () => {
+      setCachedSession({ user: { id: 'user-1', email: 'ada@example.com' } })
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toBeNull()
+    })
+
+    it('records no ended session for an anonymous session', () => {
+      setAuthToken(authToken)
+      setCachedSession({
+        user: { id: 'anon', email: 'x@anonymous.placeholder.invalid', isAnonymous: true },
+        session: { token: authToken },
+      })
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toBeNull()
+    })
+
+    it('records no ended session when the device is revoked', async () => {
+      setAuthToken(authToken)
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('device_revoked')
+      })
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+
+      expect(getSessionEnded()).toBeNull()
+    })
+
+    it('handles a session rejection that arrived before the listener mounted', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+
+      // The keyless boot probe is answered while the app is still starting, with nothing listening yet.
+      handleCredentialsInvalidIfNeeded(401, {})
+      expect(signInModalListener).not.toHaveBeenCalled()
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      expect(signInModalListener).toHaveBeenCalledTimes(1)
+      expect(getAuthToken()).toBeNull()
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('does not replay a session rejection after another tab signed in while this one was loading', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+
+      // The keyless boot probe is refused under the expired session while the app is still starting,
+      // and another tab signs in before the listener mounts. Replaying the rejection would clear
+      // the token both tabs now share.
+      handleCredentialsInvalidIfNeeded(401, {})
+      setAuthToken('token-from-another-tab')
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      expect(signInModalListener).not.toHaveBeenCalled()
+      expect(getAuthToken()).toBe('token-from-another-tab')
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('does not replay a rejection the listener already handled when it mounts again', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+      const options = { clearLocalData: mockClearLocalData }
+      const first = renderHook(() => usePowerSyncCredentialsInvalidListener(options), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        handleCredentialsInvalidIfNeeded(401, {})
+      })
+      first.unmount()
+      renderHook(() => usePowerSyncCredentialsInvalidListener(options), { wrapper: createQueryTestWrapper() })
+
+      expect(signInModalListener).toHaveBeenCalledTimes(1)
+      expect(takeUndeliveredCredentialsInvalid()).toBeNull()
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
     it('asks the session check once on session_expired, so a revoked device can still find out', async () => {
       const requestedUrls: string[] = []
       const httpClient = createClient({
@@ -192,6 +421,34 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       })
 
       expect(requestedUrls).toEqual(['http://test-api.local/api/auth/get-session'])
+    })
+
+    it('resets a revoked device whose refused session a Better Auth request found first', async () => {
+      setAuthToken(authToken)
+      const httpClient = createAuthenticatedClient('https://server.example/v1', getAuthToken, {
+        fetch: async () => Response.json({ code: 'DEVICE_DISCONNECTED' }, { status: 403 }),
+      })
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper({ httpClient }),
+      })
+
+      const options = buildFetchOptions('web')
+      const request = {
+        url: 'https://server.example/v1/api/auth/passkey/list-user-passkeys',
+        headers: new Headers({ Authorization: `Bearer ${authToken}` }),
+      }
+      options.onRequest(request)
+      act(() => {
+        options.onError({ request, response: new Response(null, { status: 401 }) })
+      })
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+
+      expect(getAuthToken()).toBeNull()
+      expect(mockClearLocalData).toHaveBeenCalledTimes(1)
+      expect(mockReplace).toHaveBeenCalledWith('/device-revoked')
     })
 
     it('does not re-dispatch showSignInModalEvent for repeated session_expired events', () => {

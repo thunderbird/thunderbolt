@@ -2047,7 +2047,10 @@ describe('publish', () => {
       (await regressionSpec('c2-chat', fp, spec)).source,
     )
     expect(calls).toEqual([
-      { op: 'Comment', variables: { issueId: 'issue-1', body: 'Draft fix PR: https://github.com/o/r/pull/9' } },
+      {
+        op: 'Comment',
+        variables: { id: expect.any(String), issueId: 'issue-1', body: 'Draft fix PR: https://github.com/o/r/pull/9' },
+      },
     ])
   })
 

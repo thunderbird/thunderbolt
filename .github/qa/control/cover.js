@@ -2,10 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-// The native positive control: only the calibration build injects this, after layout-probe.js. While a text
-// field has focus, a fixed button reading `qa-control-cover` sits over the lower half of it, so the layout check has to
-// report the field whatever the keyboard does. It has a role and visible text because the WebView's accessibility
-// bridge skips a bare div, and it takes pointer events because elementFromPoint, which the probe uses, skips the rest.
+// Only calibration builds cover the focused field. A visible label and role expose the cover to Maestro.
+// Dialogs disable pointer events on the body, so the cover opts back in for the probe's elementFromPoint check.
 ;(() => {
   const textField =
     'textarea, [contenteditable=true], input:is(:not([type]), [type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number])'
@@ -37,7 +35,7 @@
     cover.setAttribute('role', 'button')
     cover.textContent = 'qa-control-cover'
     cover.style.cssText =
-      'position:fixed;z-index:2147483647;overflow:hidden;background:#e00;color:#fff;font:10px sans-serif;line-height:1'
+      'position:fixed;z-index:2147483647;pointer-events:auto;overflow:hidden;background:#e00;color:#fff;font:10px sans-serif;line-height:1'
     document.body.append(cover)
     place(event.target)
   })

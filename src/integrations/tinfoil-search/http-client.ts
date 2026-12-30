@@ -38,7 +38,7 @@ export const createSearchNetworkFetch = (client: HttpClient): typeof fetch =>
           timeout: 30_000,
         })
         if (method === 'delete' || response.status === 202) {
-          // EHBP 0.5 requires a nonce for every 2xx response. Bypass decryption only
+          // EHBP requires a nonce for every 2xx response. Bypass decryption only
           // for these payload-free MCP responses, discarding any untrusted body.
           await response.body?.cancel()
           throw new SearchAcknowledgment(new Response(null, { status: response.status, headers: response.headers }))

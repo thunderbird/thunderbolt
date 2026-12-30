@@ -154,6 +154,9 @@ describe('attachmentSizes', () => {
   })
 
   it('reads the size of a record written before the bytes were stored as an ArrayBuffer', async () => {
+    // Creates the store. If this test ran first, the open below would make an empty database, throw, and block
+    // every later test in the file for good.
+    await putAttachment(makeFile('size-seed'))
     const request = indexedDB.open(attachmentDatabaseName())
     const db = await new Promise<IDBDatabase>((resolve) => (request.onsuccess = () => resolve(request.result)))
     const tx = db.transaction('attachments', 'readwrite')

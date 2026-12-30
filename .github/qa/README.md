@@ -131,11 +131,12 @@ the fixed Android system image key once the cache has evicted that entry, or for
 no run has saved it or after an eviction. The agent also writes the unit tests that
 `verify-tests` runs, and its tests decide what that check sees.
 
-Only `build`, `cache-system-image` and the Android `build-native` job save caches, because they run before any
-untrusted code; `build-native` saves `setup-java`'s Gradle cache, which no other job turns on. Every other job only
-restores them with `actions/cache/restore`, `native-control` included, so no job saves a cache after code a model
-wrote ran (the forged cache entry above is the exception). `setup-bun` runs with `no-cache: true`: its own cache save
-is a post step, after the job's steps, which in most jobs include model-written code.
+The workflow saves caches in three jobs that run before any untrusted code. `build` saves Bun and browser files,
+`cache-system-image` saves the emulator image and `build-native` uses `setup-java` to cache Gradle dependencies on
+Android. `verify-native-build` restores the Gradle cache to avoid hitting Maven Central's rate limit on a fresh runner.
+Jobs that run a patch or a generated test use `actions/cache/restore`. They disable caching in `setup-bun` because
+it would save files after the untrusted code runs.
+
 The judge runs in a fresh job, because the replayed specs may have changed files in the replay job's checkout.
 
 The browser tools can write files anywhere in the explore job's checkout, so no repo code runs there after the
@@ -392,8 +393,10 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    A `layout` run fails when the probe (or a tree rule) logs the quoted `[qa-layout]` line during it, a `console-error`, `page-error` or `http-5xx` run when a new WebView or backend log
    line holds the evidence (cut at the console mark and normalized like the fingerprint), any other run when the flow
    fails. Both sides are compared as the gate showed them to the explorer (`cleanLogLine` in `sanitize.ts`: secrets
-   hidden, foreign links removed). A run whose driver did not start (`iOS driver not ready in time`) is run once more and never counts as the
-   bug. A `layout` or log-oracle run whose flow failed before the quoted line showed never reached the screen: it is
+   hidden, foreign links removed). If the iOS driver times out or XCTest returns HTTP 500 for `/deviceInfo` during
+   startup, QA retries once. Maestro can stay open after the HTTP error kills its main thread, so QA stops it
+   before retrying. If the driver still fails to start, the attempt is inconclusive even if sign-in logged the bug.
+   A `layout` or log-oracle run whose flow failed before the quoted line showed never reached the screen: it is
    inconclusive and run again, at most 3 extra runs per finding. The finding is confirmed when the line shows in 3 of
    3 conclusive runs (2 of 3 for the real-AI charters and for a `layout` oracle, whose measurements vary with the
    keyboard animation's timing), and flaky when fewer than 3 runs are conclusive after the
@@ -465,8 +468,9 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    wording; one without an element or a function is refused. Its ticket names the element and embeds the screenshot, uploaded with the content type its bytes declare. A `security` finding uploads no screenshot and no video.
    A screenshot or video that fails to upload costs the ticket only that attachment: the ticket is filed without it,
    the log gets a warning with Linear's or the storage's error message, and the ticket's `filed.json` rows list it
-   under `lostAttachments` with that reason. When Linear will not create a ticket or add a comment, the error is
-   logged and filing goes on with the next one; the job fails once every ticket has been tried.
+   under `lostAttachments` with that reason. If Linear returns HTTP 503 on a comment, QA checks whether Linear saved
+   it before trying again. If a comment or ticket still fails, QA logs the error, tries the remaining tickets and
+   fails the job.
    An Android `layout` finding of the `covered` kind is refused too, with its reason in the report, until the probe
    has swept correct Android screens clean (see "Known limits"). It still replays and is judged, and an iOS finding
    of the same bug is filed as usual. Every other Android layout kind files like any platform.
@@ -904,7 +908,8 @@ Every out dir must sit directly under the repo root: the specs import `../../../
 The scripts' tests and type check: `bun run test:qa` and `bunx tsc -p .github/qa`. The layout probe
 (`layout-probe.js`) has its own tests on static pages in `fixtures/layout/`:
 `bunx playwright test --config .github/qa/playwright.config.ts --project probe`. When a QA file changes, `ci.yml`
-runs all three: the tests as five parallel `qa-tests` runs, the other two in `qa-checks`.
+runs all three: the tests in `qa-tests` (once on a pull request, then the changed test files 5x; five parallel runs
+on `main`), the other two in `qa-checks`.
 
 ## Native platforms
 
@@ -970,12 +975,13 @@ canaries of the web legs stay web only (they revert real fixes in `src/`); this 
 does not depend on the iOS keyboard bug. `build <platform> <out-dir> control` adds `control/cover.js` after the probe:
 while a text field has focus, a fixed button reading `qa-control-cover` sits over the lower half of it, with a role and
 visible text because the WebView's accessibility bridge skips a bare div. Install that build and run
-`native.sh control <platform> <device> [out-dir]`. It plays `control/native-control.yaml` (the sign-in screen of the
-build without onboarding, a tap on Email), reads the WebView log, takes `maestro hierarchy`, prints the ready line and
-the probe's lines, and exits 0 only when the keyboard is open (the tree's `inputView` on iOS, Gboard's
-`keyboard_holder` on Android) and the probe logged `[qa-layout] focus-covered textbox "Email"`. On the plain build it exits 1, and
-a log without the probe's ready line (a dead stream, a build without the probe) says so instead. The build deletes
-`dist/` when it ends, because the cover is written into `dist/index.html`.
+`native.sh control <platform> <device> [out-dir]`. On the build without onboarding, Maestro opens the email dialog,
+taps its title to clear focus, then taps Email to open the keyboard.
+
+The check passes only if the keyboard appears in the accessibility tree (`inputView` on iOS, Gboard's
+`keyboard_holder` on Android) and the WebView log contains `[qa-layout] focus-covered textbox "Email"`. The plain
+build has no cover, so the check should fail. If the probe never logs its ready message, the script reports that
+separately. The control build removes `dist/` afterward because its `index.html` includes the cover.
 `controlVerdict` in `native-layout.ts` holds the rule; its tests use a run recorded on the simulator. A finding whose
 `repro_flow` is `native-control.yaml` and whose evidence is that line replays `confirmed` on the control build and
 `dropped` on the plain one.
@@ -1110,8 +1116,8 @@ It signs in, then checks, each on its own row of the run summary:
 - the reply's Copy button puts the reply on the X clipboard (read with `xclip`);
 - Ctrl+K sent through X (`xdotool`), not WebDriver, opens the search palette;
 - an image attached through the composer's file input shows its preview;
-- Export My Data writes a JSON file to the Downloads folder (the profile's `user-dirs.dirs` points `$DOWNLOAD` at a
-  temp dir);
+- Export My Data writes a readable ZIP archive to the Downloads folder (the profile's `user-dirs.dirs` points
+  `$DOWNLOAD` at a temp dir);
 - a resize to 400px stops at the window's 500px minimum, `<html>` keeps `force-desktop`, and the layout probe finds
   nothing on the chat;
 - the app's own quit (`plugin:process|exit`, as the tray's Quit) and a new launch on the same profile keep the
@@ -1317,12 +1323,14 @@ workspace's spend limit bounds what a leaked key can cost, and auto-fix stays of
 
 ## Budget calibration
 
-Caps live in one place per step type: the `env` block at the top of `qa-weekly.yml` for explore and fix (budget,
-turns, timeout), `explore.sh` for a native session's turns, and the constants at the top of
-`verify.ts` for replay and the judge. Explore: $4.01 / 552 turns (299 in a native session) / 63 min. Fix: $20 /
-200 turns / 60 min, its first values, since no fix has run on GitHub yet; a correction pass gets the same. The review
-of a patch (`QA_REVIEW_*`, up to two per fix job): $5 / 100 turns / 20 min, also first values, calibrated apart from
-fix in the report's hint. Per leg, at most 30 findings are
+The `env` block in `qa-weekly.yml` sets the budget, turn limit and timeout for each session. Explore gets $4.01,
+552 turns and 63 minutes. On native builds, `explore.sh` limits it to 299 turns.
+
+Each fix or correction gets $20, 405 turns and 60 minutes. The longest fix took 270 turns, so the new limit leaves
+50% headroom. Each patch can get two independent reviews. Each review gets $5, 100 turns and 20 minutes.
+The report calculates separate limits for fixes and reviews.
+
+`verify.ts` sets the replay and judging limits. Per leg, at most 30 findings are
 replayed (24 on a native leg, whose runs are slow) and 84 judged, and a judge leg spends at most $17, its grouping
 call included (a call is admitted only if its worst case fits: prompt bytes, 1,600 tokens per screenshot, plus
 `max_tokens`, at Opus prices). Replay and the judge take findings most severe first (the table in `findings.ts`),
@@ -1342,7 +1350,7 @@ or judged) is sized from how many findings needed the step, + 50%, within what t
 Recalibrate after the first two scheduled runs and whenever a charter changes. The Anthropic workspace's monthly
 limit stays the hard ceiling.
 
-The caps come from the first full run on GitHub: every charter on all four platforms, the free session and the
+The table below uses the first full run on GitHub, with every charter on all four platforms, the free session and the
 canary leg, with a Sonnet 5.5 explorer and an Opus 5.5 judge. One Android session, cut by an API error after 30
 turns, is left out of every peak.
 
@@ -1433,7 +1441,8 @@ number and skipped items "out of budget" with 70% of its money left.
 
 ## Known limits
 
-Never run on GitHub (only locally, or read in the action's code):
+The initial local tests left the following checks for GitHub. See the [scheduled runs](https://github.com/thunderbird/thunderbolt/actions/workflows/qa-weekly.yml?query=event%3Aschedule)
+for current results.
 
 - the workflow as a whole, including the matrix, the artifacts between jobs and the job conditions;
 - `claude-code-action` forwarding `--setting-sources`, `--permission-mode`, `--tools` and the MCP config;
@@ -1460,18 +1469,10 @@ Never run on GitHub (only locally, or read in the action's code):
   kernel has no Yama, so only the check's fail-closed branch ran;
 - the job-level `environment` expression that is empty for every replay leg but the real one, and the judge's
   merge of the sync and real candidates from per-artifact directories (run locally as a script);
-- the native jobs as this workflow runs them. A copy of it ran on a
-  push trigger, with the c1 sessions only, no environments and no Linear key. On both platforms it proved the
-  builds and the app tars between jobs, the Maestro installer, Claude Code from npm, the harness, the canary (denied
-  before every session), the sessions and their upload, the gate's foreground check, the replay and judge legs
-  running, and a dry filing; on iOS, the positive control; on Android, the keyboard rect from the tree and its
-  `behind-keyboard` rule. Still open:
-  a native finding confirmed by replay and filed (iOS replays were dropped, flaky or inconclusive, and Android's
-  stopped at the stack control); the Android control exiting 0 (its job stalled on the app's storage check every
-  time); the fix agent on a native task, since `claude-code-action` refuses a push event; `verify-native-build`,
-  `verify-native-run` and `publish` with a real patched app and verdict; `verify-real`; c7 on Android with the
-  `android-sync` and `android-real` legs; every charter but c1 and the free session on both platforms; and a full
-  `replay-native` leg under the `QA_LEG_START` clock;
+- the full native workflow. The first test on a push ran only c1 on each platform, with no environment or Linear
+  key. It exercised the builds, artifact transfers, Maestro, the canary, the foreground check, replay, judging and
+  a dry run of filing. It also checked the iOS layout probe and Android's `behind-keyboard` rule. That test left
+  the other charters, a full timed replay, filing a confirmed finding and publishing a verified native fix untested.
 - the fix agent's `Edit(**)` rule with its deny list, the two `bun db generate` rules, the `fix.ts changed-tests`
   rule (its git call inside the sandbox included), and the visual check's runs in the fix job;
 - `verify-tests` and the passes: the `qa-pass-*` uploads under their `if:`, and `publish` listing them through the
@@ -1491,12 +1492,7 @@ Never run on GitHub (only locally, or read in the action's code):
   the gate on the seeds that order it badly, and that ticket waits for a later run;
 - the narrow `sudo` stop of the `qa-backend` backend in the real-AI legs. That copy also proved the `ss` port check, the
   lock and the stop of the fix job's dev stack as `qa-dev`. Its start failed in the first fix jobs on GitHub because
-  Storybook's cache sat under `node_modules/.cache`, so the `qa-checks` job in `ci.yml` now checks the start as `qa-dev`;
-- the `desktop-shell` job. `desktop.ts` ran in an Ubuntu 24.04 container on aarch64 with the job's packages and
-  build. On main the preview check and the quit-and-reopen check failed and the other five passed. With `blob:` added
-  to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main, and
-  THU-1365 has kept the Linux database in IndexedDB, so the quit-and-reopen check looks for the chat again. Local runs of that build
-  have since signed in through the setup wizard and passed the relaunch check; no GitHub run has yet.
+  Storybook's cache sat under `node_modules/.cache`, so the `qa-checks` job in `ci.yml` now checks the start as `qa-dev`.
 
 Also:
 

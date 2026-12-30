@@ -15,6 +15,7 @@ fn main() {
                     .commands(&[
                         "get_android_insets",
                         "set_bar_color",
+                        "show_keyboard",
                         "save_to_downloads",
                         "begin_save",
                         "append_save",

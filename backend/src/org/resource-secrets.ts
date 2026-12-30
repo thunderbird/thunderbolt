@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { BlockedUrlError, UnresolvableHostError, validateAndPin } from '@/utils/url-validation'
+import { BlockedUrlError, type PinOptions, UnresolvableHostError, validateAndPin } from '@/utils/url-validation'
 import { APIError } from 'better-auth'
 import {
   deleteOrgSecret,
@@ -13,7 +13,7 @@ import {
   readOrgSecretForUrl,
 } from './secrets'
 import type { OrgUpstreamDeps } from './upstream'
-import { isLocalDevelopmentUrl } from './url'
+import { isLocalDevelopmentUrl, type OrgUrlOptions } from './url'
 
 /* What the org resources that hold a key (provider connections, MCP servers) share when they save one. */
 
@@ -44,16 +44,18 @@ export const readOrgSecretForUrlOrConflict = async (database: QueryableDatabase,
  * Refuse a URL whose host resolves to a private address: a 400 `ORG_URL_BLOCKED`. Early feedback
  * only, since DNS can change: every call checks again. A host that doesn't resolve is let through.
  */
-export const refuseBlockedOrgUrl = async (url: string, { dnsLookup }: OrgUpstreamDeps) => {
+export const refuseBlockedOrgUrl = async (url: string, { dnsLookup }: OrgUpstreamDeps, pinOptions: PinOptions = {}) => {
   if (isLocalDevelopmentUrl(url)) {
     return
   }
   try {
-    await validateAndPin(url, undefined, dnsLookup)
+    await validateAndPin(url, undefined, dnsLookup, pinOptions)
   } catch (error) {
     if (error instanceof BlockedUrlError) {
       throw new APIError('BAD_REQUEST', {
-        message: 'The URL points at a private or internal address',
+        message: pinOptions.allowPrivateNetwork
+          ? 'The URL points at an address this server may not reach: a public one over plain http, or a loopback, link-local or other internal one'
+          : 'The URL points at a private or internal address',
         code: 'ORG_URL_BLOCKED',
       })
     }
@@ -81,6 +83,7 @@ export const writeOrgSecretChange = async (
     change,
     url,
     skipsUrlRules,
+    urlOptions,
     actorId,
     ownerNotFound,
   }: {
@@ -89,13 +92,15 @@ export const writeOrgSecretChange = async (
     url: string
     /** Bind the key to `url` as it is stored, skipping the URL rules (see `putOrgSecret`). */
     skipsUrlRules?: boolean
+    /** The URL form rules `url` is held to (see `putOrgSecret`). */
+    urlOptions?: OrgUrlOptions
     actorId: string
     ownerNotFound: () => Error
   },
 ): Promise<string | null> => {
   if (change.kind === 'set') {
     try {
-      return await putOrgSecret(tx, { secretId, value: change.value, url, skipsUrlRules, actorId })
+      return await putOrgSecret(tx, { secretId, value: change.value, url, skipsUrlRules, urlOptions, actorId })
     } catch (error) {
       throw error instanceof OrgSecretNotFoundError ? ownerNotFound() : error
     }

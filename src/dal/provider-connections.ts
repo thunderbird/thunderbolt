@@ -394,7 +394,7 @@ export const normalizeOtariConnectionUrl = (value: string): string => {
   if (url.username || url.password || url.search || url.hash) {
     throw new Error('Invalid Otari URL')
   }
-  return getOtariEndpoints(url.origin).inference
+  return getOtariEndpoints(url.origin).api
 }
 
 /** Catalog snapshots use updatedAt; rapid credential replacements must still advance it. */

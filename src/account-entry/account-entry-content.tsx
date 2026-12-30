@@ -11,6 +11,7 @@ import { InputOTP, InputOTPSlots } from '@/components/ui/input-otp'
 import { otpLength } from '@/lib/constants'
 import { useBrandingLinks } from '@/lib/branding-selectors'
 import { usePasskeyAvailable } from '@/lib/passkey'
+import type { SessionEnded } from '@/lib/session-ended'
 import { cn } from '@/lib/utils'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { REGEXP_ONLY_DIGITS } from 'input-otp'
@@ -27,6 +28,8 @@ type AccountEntryContentProps = {
   allowPasskey?: boolean
   connectionError?: string | null
   alternative?: ReactNode
+  /** The server ended this device's session, so the email step says why the user is here. */
+  sessionEnded?: SessionEnded | null
 }
 
 const OrDivider = () => (
@@ -45,12 +48,15 @@ export const AccountEntryContent = ({
   allowPasskey = true,
   connectionError,
   alternative,
+  sessionEnded,
 }: AccountEntryContentProps) => {
   const { t } = useLingui()
   const links = useBrandingLinks()
   const emailDescriptionId = useId()
   const otpPromptId = useId()
   const { state, isValidEmail, actions } = waitlist
+  // Named `email` so the message matches the one on the empty chat.
+  const email = sessionEnded?.email
 
   const isVerifying = state.status === 'verifying'
   const isCodeBusy = isVerifying || state.status === 'resending'
@@ -133,14 +139,27 @@ export const AccountEntryContent = ({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 max-md:gap-x-1.5">
               <h2 className="font-heading text-2xl font-normal tracking-tight max-md:text-xl">
-                <Trans>Continue with email</Trans>
+                {sessionEnded ? <Trans>Your session ended</Trans> : <Trans>Continue with email</Trans>}
               </h2>
               <WaitlistBadge />
             </div>
-            {embedded && (
+            {sessionEnded ? (
               <p id={emailDescriptionId} className="text-sm text-balance text-muted-foreground">
-                <Trans>Sign in to use built-in models and sync your chats.</Trans>
+                {email ? (
+                  <Trans>
+                    You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still
+                    here.
+                  </Trans>
+                ) : (
+                  <Trans>Sign in again to keep syncing. Your chats on this device are still here.</Trans>
+                )}
               </p>
+            ) : (
+              embedded && (
+                <p id={emailDescriptionId} className="text-sm text-balance text-muted-foreground">
+                  <Trans>Sign in to use built-in models and sync your chats.</Trans>
+                </p>
+              )
             )}
           </div>
         </div>
@@ -151,7 +170,7 @@ export const AccountEntryContent = ({
             inputMode="email"
             placeholder={t`Email`}
             aria-label={t`Email`}
-            aria-describedby={embedded ? emailDescriptionId : undefined}
+            aria-describedby={embedded || sessionEnded ? emailDescriptionId : undefined}
             value={state.email}
             onChange={(e) => actions.setEmail(e.target.value)}
             disabled={state.status === 'joining'}

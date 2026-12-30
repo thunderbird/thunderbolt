@@ -14,7 +14,7 @@ import { updateSettings } from '@/dal'
 import { useSettings } from '@/hooks/use-settings'
 import { getLocalSetting, initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { clearLocalData } from '@/lib/cleanup'
-import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
+import { trackEvent, useTelemetryStatus } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useHttpClient } from '@/contexts'
@@ -62,6 +62,7 @@ import type { AppLocale } from '@shared/i18n/locales'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
+import { useKeysMissing } from '@/hooks/use-e2ee-ready'
 import { SettingsPageShell } from '@/components/settings/settings-list'
 
 type PreferencesState = {
@@ -183,11 +184,14 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const telemetryWarningModalRef = useRef<TelemetryWarningModalRef>(null)
 
   const postHog = usePostHogClient()
-  const telemetryAvailable = useTelemetryAvailable()
+  const telemetryAvailable = useTelemetryStatus() === 'available'
 
   const httpClient = useHttpClient()
   const { syncEnabled, syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } =
     useSyncEnabledToggle()
+  // The preference can stay on while this device holds no Account Key; sync cannot run then.
+  const keysMissing = useKeysMissing()
+  const syncActive = syncEnabled && !keysMissing
   const { connectionStatus } = usePowerSyncStatus()
   const isConnecting = connectionStatus === 'connecting'
 
@@ -203,7 +207,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
     dataCollection,
     experimentalFeatureTasks,
     experimentalFeatureVoice,
-    experimentalFeatureOtari,
     distanceUnit,
     temperatureUnit,
     timeFormat,
@@ -219,7 +222,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
     data_collection: false,
     experimental_feature_tasks: false,
     experimental_feature_voice: false,
-    experimental_feature_otari: false,
     // Empty, not a US default. `useUnitDefaults` seeds these asynchronously, so
     // an existing user who skipped the location step can reach this page before
     // the write lands — and a confidently wrong "Imperial (mi)" is worse than a
@@ -847,23 +849,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
                 aria-label={t`Custom voice provider`}
               />
             </div>
-            <div className="flex flex-row items-center gap-4">
-              <div className="flex-1">
-                <ModificationIndicator
-                  as="label"
-                  className="text-sm font-medium"
-                  hasModifications={experimentalFeatureOtari.isModified}
-                  onReset={experimentalFeatureOtari.reset}
-                >
-                  <Trans>Otari</Trans>
-                </ModificationIndicator>
-              </div>
-              <Switch
-                checked={experimentalFeatureOtari.value}
-                onCheckedChange={(value) => experimentalFeatureOtari.setValue(value)}
-                aria-label={t`Otari`}
-              />
-            </div>
           </div>
 
           <div className="h-px bg-border -mx-6" />
@@ -922,8 +907,8 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             </label>
             <p className="text-sm text-muted-foreground">
               <Trans>
-                Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s
-                backend. Local (loopback) models always connect directly.
+                Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead
+                of yours.
               </Trans>
             </p>
           </div>
@@ -969,7 +954,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
                 </label>
               </div>
               <Switch
-                checked={syncEnabled}
+                checked={syncActive}
                 onCheckedChange={handleSyncToggle}
                 disabled={isConnecting}
                 aria-label={t`Sync This Device With Cloud`}
@@ -988,7 +973,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
 
           {isFullUser && <PasskeySection />}
 
-          {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
+          {isFullUser && syncActive && <ChangeRecoveryKeySection />}
 
           <DataTransferSection />
 

@@ -125,7 +125,9 @@ test('resumes a captured native app link without putting the code in the WebView
       createdAt: Date.now(),
     }),
   )
-  captureOtariMobileReturn(new URL(`https://app.thunderbolt.io/oauth/callback?code=one-use&state=${nonce}`))
+  captureOtariMobileReturn(
+    new URL(`https://app.thunderbolt.io/oauth/callback?code=one-use&state=${nonce}&iss=https://api.otari.ai`),
+  )
   renderCallback('')
   expect(screen.getByRole('status')).toHaveTextContent('Model setup')
   expect(window.location.search).toBe('')

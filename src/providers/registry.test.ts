@@ -16,7 +16,7 @@ describe('providerDefinitions', () => {
         capabilities: ['models', 'search'],
         oauth: true,
         requiresUrl: true,
-        defaultUrl: getOtariEndpoints(defaultOtariOrigin).inference,
+        defaultUrl: getOtariEndpoints(defaultOtariOrigin).api,
       },
       { id: 'openrouter', name: 'OpenRouter', capabilities: ['models'], oauth: true, requiresUrl: false },
       { id: 'openai', name: 'OpenAI', capabilities: ['models'], oauth: true, requiresUrl: false },

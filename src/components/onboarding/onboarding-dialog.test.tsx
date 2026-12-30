@@ -29,6 +29,8 @@ import { createMockAuthClient } from '@/test-utils/auth-client'
 import { thunderboltCloudUrl } from '@/lib/constants'
 import * as otariCapabilities from '@/integrations/otari-search/capabilities'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
+import { type AnalyticsClient, PostHogProvider } from '@/lib/posthog'
+import type { PostHog } from 'posthog-js'
 
 let consoleSpies: ConsoleSpies
 let originalCloudUrl: string
@@ -48,7 +50,6 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  await updateSettings(getDb(), { experimental_feature_otari: true })
   originalCloudUrl = getLocalSetting('cloudUrl')
   originalLocalMode = getLocalSetting('localMode')
   useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', localMode: false })
@@ -189,11 +190,50 @@ describe('OnboardingDialog', () => {
       })
     }
 
+    const configuredClient = {} as PostHog
+
+    /** Renders the wizard with an analytics client, `undefined` while it attaches. */
+    const renderWithTelemetry = (client: AnalyticsClient) => {
+      const RouterWrapper = createRouterWrapper()
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <PostHogProvider client={client}>
+          <RouterWrapper>{children}</RouterWrapper>
+        </PostHogProvider>
+      )
+      return render(<OnboardingDialog />, { wrapper })
+    }
+
+    it('skips the donation choice when telemetry is not configured', async () => {
+      await reconcileDefaults(getDb())
+      await updateSettings(getDb(), { onboarding_current_step: '7' })
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+
+      expect(screen.getByText("You're all set! 🎉")).toBeInTheDocument()
+      expect(screen.queryByRole('switch', { name: 'Donate anonymous usage data' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+      expect((await getSettings(getDb(), { user_has_completed_onboarding: false })).userHasCompletedOnboarding).toBe(
+        true,
+      )
+    })
+
+    it('holds completion while telemetry is still attaching', async () => {
+      await reconcileDefaults(getDb())
+      await updateSettings(getDb(), { onboarding_current_step: '7' })
+      renderWithTelemetry(undefined)
+      await flush()
+
+      expect(screen.queryByRole('switch', { name: 'Donate anonymous usage data' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    })
+
     it.each([true, false])('persists opting out before completing onboarding (local: %s)', async (local) => {
       useLocalSettingsStore.setState({ cloudUrl: local ? '' : 'https://cloud.example.com/v1', localMode: local })
       await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '7' })
-      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      renderWithTelemetry(configuredClient)
       await flush()
 
       const donation = screen.getByRole('switch', { name: 'Donate anonymous usage data' })
@@ -214,7 +254,7 @@ describe('OnboardingDialog', () => {
     it('respects an existing opt-out and lets the user donate again', async () => {
       await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '7', data_collection: false })
-      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      renderWithTelemetry(configuredClient)
       await flush()
 
       const donation = screen.getByRole('switch', { name: 'Donate anonymous usage data' })
@@ -228,7 +268,7 @@ describe('OnboardingDialog', () => {
     it('keeps setup open if the donation preference fails to save and allows retry', async () => {
       await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '7' })
-      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      renderWithTelemetry(configuredClient)
       await flush()
 
       const save = spyOn(getDb(), 'transaction').mockRejectedValueOnce(new Error('Storage unavailable'))
@@ -504,6 +544,18 @@ describe('OnboardingDialog', () => {
         }
       },
     )
+    it('does not blame Otari for missing search once its connection is gone', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: '' })
+      await reconcileDefaults(getDb())
+      useSearchProviderStore.getState().configureProviderSearch('removed-otari', 'not_configured')
+      await updateSettings(getDb(), { onboarding_current_step: '10', selected_model: '' })
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+      expect(screen.getByText('Add web search')).toBeInTheDocument()
+      expect(
+        screen.queryByText('Otari web search isn’t available. Choose a search provider below, or skip for now.'),
+      ).toBeNull()
+    })
     it('keeps connection-owned search when all its models are disabled', async () => {
       useLocalSettingsStore.setState({ cloudUrl: '' })
       await reconcileDefaults(getDb())

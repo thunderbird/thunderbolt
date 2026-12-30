@@ -347,14 +347,6 @@ msgid "{agentName} receives this chat and manages its own model connection. This
 msgstr "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
 
 #: admin/screens/usage-limits/usage-limit-control.tsx
-#~ msgid "{amount} / month"
-#~ msgstr "{amount} / month"
-
-#: admin/screens/usage/usage-limits-tab.tsx
-#~ msgid "{amount} a month"
-#~ msgstr "{amount} a month"
-
-#: admin/screens/usage-limits/usage-limit-control.tsx
 msgid "{amount} from {groupName}"
 msgstr "{amount} from {groupName}"
 
@@ -558,14 +550,6 @@ msgstr[0] "# chart or picture not shown in full"
 msgstr[1] "# charts or pictures not shown in full"
 
 #: admin/screens/usage/member-usage-detail.tsx
-#~ msgid "{limit} a month, set by the {group} group."
-#~ msgstr "{limit} a month, set by the {group} group."
-
-#: admin/screens/usage/member-usage-detail.tsx
-#~ msgid "{limit} a month, set on this member."
-#~ msgstr "{limit} a month, set on this member."
-
-#: admin/screens/usage/member-usage-detail.tsx
 msgid "{limit} per month, set by the {group} group."
 msgstr "{limit} per month, set by the {group} group."
 
@@ -708,10 +692,6 @@ msgstr[1] "# saved keys didn't match their connections and weren't imported."
 #: admin/components/usage-limit-meter.tsx
 msgid "{spent} of {limit}"
 msgstr "{spent} of {limit}"
-
-#: admin/screens/usage/usage-period-menu.tsx
-#~ msgid "{start} – {end}"
-#~ msgstr "{start} – {end}"
 
 #: admin/screens/members/link-review-panel.tsx
 msgid "{status} · Decided {decidedAt}"
@@ -3705,6 +3685,7 @@ msgid "Couldn't update. Please try again."
 msgstr "Couldn't update. Please try again."
 
 #: src/components/chat/error-message.tsx
+#: src/integrations/tinfoil-search/api.ts
 msgid "Couldn't verify the secure AI connection. This is usually temporary — try again in a moment."
 msgstr "Couldn't verify the secure AI connection. This is usually temporary — try again in a moment."
 
@@ -3907,6 +3888,10 @@ msgstr "Data"
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Data is stored securely on your device."
+
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "Data region"
+msgstr "Data region"
 
 #: admin/screens/usage/daily-cost-chart.tsx
 msgid "Day"
@@ -4592,10 +4577,6 @@ msgstr "Edit file"
 msgid "Edit Group"
 msgstr "Edit Group"
 
-#: admin/screens/usage/member-usage-detail.tsx
-#~ msgid "Edit limit"
-#~ msgstr "Edit limit"
-
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
 msgid "Edit MCP Server"
@@ -4888,6 +4869,10 @@ msgstr "Enter your work email to continue with your organization's sign-in."
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Entra ID, Okta, Keycloak and most providers."
 #~ msgstr "Entra ID, Okta, Keycloak and most providers."
+
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "European Union"
+msgstr "European Union"
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Event"
@@ -5244,10 +5229,6 @@ msgstr "From {groupName}"
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From {groupName} in {connectionName}"
 #~ msgstr "From {groupName} in {connectionName}"
-
-#: admin/screens/usage-limits/usage-limit-control.tsx
-#~ msgid "From {groupName}: {amount}"
-#~ msgstr "From {groupName}: {amount}"
 
 #: admin/components/agent-access-summary.tsx
 msgid "From {name}"
@@ -6700,10 +6681,6 @@ msgstr "Members only"
 msgid "Members see how much of each of their limits they have used, as a percentage, in the account menu. They never see amounts in dollars or anyone else's usage."
 msgstr "Members see how much of each of their limits they have used, as a percentage, in the account menu. They never see amounts in dollars or anyone else's usage."
 
-#: admin/screens/usage/usage-settings-tab.tsx
-#~ msgid "Members see their own spend this month and their limit in the account menu. They never see anyone else's."
-#~ msgstr "Members see their own spend this month and their limit in the account menu. They never see anyone else's."
-
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
 msgstr "Members' enabled library skills are available to this agent."
@@ -7733,8 +7710,8 @@ msgid "Off"
 msgstr "Off"
 
 #: src/settings/preferences.tsx
-msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
-msgstr "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
+#~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
+#~ msgstr "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
 
 #: src/settings/preferences.tsx
 #~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."
@@ -8063,7 +8040,6 @@ msgid "Organize chats with projects."
 msgstr "Organize chats with projects."
 
 #: src/components/onboarding/onboarding-model-step.tsx
-#: src/settings/preferences.tsx
 msgid "Otari"
 msgstr "Otari"
 
@@ -9079,10 +9055,6 @@ msgstr "Reset Local Database?"
 msgid "Reset to Default"
 msgstr "Reset to Default"
 
-#: src/components/member-usage-summary.tsx
-#~ msgid "Resets on {resetDate}"
-#~ msgstr "Resets on {resetDate}"
-
 #: src/settings/preferences.tsx
 msgid "Resetting…"
 msgstr "Resetting…"
@@ -9302,6 +9274,10 @@ msgstr "Role revoked"
 #: admin/screens/members/member-roles-section.tsx
 msgid "Roles"
 msgstr "Roles"
+
+#: src/settings/preferences.tsx
+msgid "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
+msgstr "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
 
 #. placeholder {0}: formatters.number(maxRows)
 #. placeholder {1}: formatters.number(rows)
@@ -9706,9 +9682,9 @@ msgstr "Search projects"
 msgid "Search provider"
 msgstr "Search provider"
 
-#: src/lib/tools.ts
-#~ msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
-#~ msgstr "Search provider changed or was disconnected. Start a new turn to use the current provider."
+#: src/integrations/tinfoil-search/api.ts
+msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
+msgstr "Search provider changed or was disconnected. Start a new turn to use the current provider."
 
 #: src/settings/connections/provider-connection-detail.tsx
 #~ msgid "Search settings"
@@ -9936,6 +9912,14 @@ msgstr "Service provider entity ID"
 msgid "Service provider metadata"
 msgstr "Service provider metadata"
 
+#: src/components/sidebar-footer.tsx
+msgid "Session ended"
+msgstr "Session ended"
+
+#: src/components/sidebar-footer.tsx
+msgid "Session ended. Sign in again"
+msgstr "Session ended. Sign in again"
+
 #: admin/api/audit-action-labels.ts
 msgid "Session expired"
 msgstr "Session expired"
@@ -9947,14 +9931,6 @@ msgstr "Session revoked"
 #: admin/screens/usage/usage-limits-tab.tsx
 msgid "Set a group limit"
 msgstr "Set a group limit"
-
-#: admin/screens/usage/usage-limits-tab.tsx
-#~ msgid "Set a member limit"
-#~ msgstr "Set a member limit"
-
-#: admin/screens/usage/usage-limits-tab.tsx
-#~ msgid "Set a monthly limit from a member's or a group's panel."
-#~ msgstr "Set a monthly limit from a member's or a group's panel."
 
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "Set by server settings"
@@ -10156,6 +10132,15 @@ msgstr "Sign in"
 #: src/settings/preferences.tsx
 msgid "Sign In"
 msgstr "Sign In"
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again"
+msgstr "Sign in again"
+
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again to keep syncing. Your chats on this device are still here."
+msgstr "Sign in again to keep syncing. Your chats on this device are still here."
 
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -11932,8 +11917,12 @@ msgid "This transcript is too large to upload."
 msgstr "This transcript is too large to upload."
 
 #: admin/api/error-messages.ts
-msgid "This URL points at a private or internal address."
-msgstr "This URL points at a private or internal address."
+#~ msgid "This URL points at a private or internal address."
+#~ msgstr "This URL points at a private or internal address."
+
+#: admin/api/error-messages.ts
+msgid "This URL points at an address this server isn't allowed to reach."
+msgstr "This URL points at an address this server isn't allowed to reach."
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
@@ -12093,8 +12082,8 @@ msgid "Tinfoil could not retrieve this page."
 msgstr "Tinfoil could not retrieve this page."
 
 #: src/integrations/tinfoil-search/api.ts
-msgid "Tinfoil returned an empty web tool response."
-msgstr "Tinfoil returned an empty web tool response."
+#~ msgid "Tinfoil returned an empty web tool response."
+#~ msgstr "Tinfoil returned an empty web tool response."
 
 #: src/integrations/tinfoil-search/attested-fetch.ts
 #~ msgid "Tinfoil search attestation could not be verified."
@@ -12380,6 +12369,10 @@ msgstr "Unblock"
 msgid "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 msgstr "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "United States"
+msgstr "United States"
+
 #: src/components/context-overflow-modal.tsx
 msgid "unknown"
 msgstr "unknown"
@@ -12578,17 +12571,9 @@ msgstr "Usage limit for {name}"
 msgid "Usage limit for {name}: {0}"
 msgstr "Usage limit for {name}: {0}"
 
-#: admin/screens/usage-limits/usage-limit-control.tsx
-#~ msgid "Usage limit for {name}: {label}"
-#~ msgstr "Usage limit for {name}: {label}"
-
 #: admin/screens/usage/usage-page.tsx
 msgid "Usage sections"
 msgstr "Usage sections"
-
-#: admin/screens/usage-limits/usage-this-month.tsx
-#~ msgid "Usage this month"
-#~ msgstr "Usage this month"
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
@@ -13269,6 +13254,11 @@ msgstr "You have reached the sharing limit. Please try again later."
 #~ msgid "You must be signed in to import data."
 #~ msgstr "You must be signed in to import data."
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
+msgstr "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
+
 #: src/settings/encryption/passkey-section.tsx
 msgid "You won't be able to sign in or unlock sync with this passkey anymore. Devices that are already set up keep working."
 msgstr "You won't be able to sign in or unlock sync with this passkey anymore. Devices that are already set up keep working."
@@ -13621,6 +13611,11 @@ msgstr "Your recovery phrase was updated on another device."
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "Your request to sync this device was denied by another device. You can try again or close this dialog."
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Your session ended"
+msgstr "Your session ended"
+
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."
 msgstr "Your session has ended. Sign in again."
@@ -13636,10 +13631,6 @@ msgstr "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → C
 #: src/components/member-usage-summary.tsx
 msgid "Your usage"
 msgstr "Your usage"
-
-#: src/components/member-usage-summary.tsx
-#~ msgid "Your usage this month"
-#~ msgstr "Your usage this month"
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Zero Logs"

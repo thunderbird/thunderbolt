@@ -31,6 +31,29 @@ const storedSkills = [
   },
 ]
 
+describe('a built-in this build does not ship (THU-1575)', () => {
+  const unknownBuiltIn = {
+    id: '01996330-0000-7000-8000-000000000099',
+    name: 'future-guide',
+    description: 'From a newer build.',
+    instruction: 'Needs tools this build lacks.',
+    enabled: 1,
+  }
+
+  it('is neither offered nor loadable by name, and a user skill with its name still is', async () => {
+    const userClash = { ...unknownBuiltIn, id: 'user-future-guide', instruction: 'My own text.' }
+
+    expect(selectEnabledSkillDefinitions([...storedSkills, unknownBuiltIn]).map(({ name }) => name)).toEqual([
+      'daily-brief',
+    ])
+    const hidden = createSkillTool(selectEnabledSkillDefinitions([unknownBuiltIn]))
+    await expect(hidden.execute!({ name: 'future-guide' }, toolCallOptions)).rejects.toThrow('was not found')
+
+    const own = createSkillTool(selectEnabledSkillDefinitions([unknownBuiltIn, userClash]))
+    expect(await own.execute!({ name: 'future-guide' }, toolCallOptions)).toBe('My own text.')
+  })
+})
+
 describe('createSkillTool', () => {
   afterEach(() => mock.restore())
 

@@ -73,17 +73,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Cache Bun dependencies (cli)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-            cli/node_modules
-          key: cli-bun-${{ matrix.os }}-${{ hashFiles('bun.lock', 'cli/bun.lock') }}
-          restore-keys: |
-            cli-bun-${{ matrix.os }}-
-
       # Shared CLI imports need root packages, not root lifecycle scripts.
       - name: Install root dependencies
         run: bun install --frozen-lockfile --ignore-scripts

@@ -21,7 +21,14 @@ import {
   type OtariReturnContext,
 } from '@/lib/otari-browser-auth'
 import { isMobile, isTauri } from '@/lib/platform'
-import { connectOtari, defaultOtariOrigin, getOtariEndpoints, normalizeOtariOrigin } from '@/lib/otari-auth'
+import {
+  connectOtari,
+  defaultOtariOrigin,
+  getOtariAuthorizationOrigin,
+  getOtariEndpoints,
+  isHostedOtariOrigin,
+  normalizeOtariOrigin,
+} from '@/lib/otari-auth'
 import { createDefaultProbe } from '@/hooks/use-model-connection-test'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import { http } from '@/lib/http'
@@ -62,7 +69,7 @@ type State = {
 /** Read the workspace catalog using only the app's delegated credential. */
 const loadOtariModels = async (origin: string, key: string, signal: AbortSignal) => {
   const catalog = await http
-    .get(`${getOtariEndpoints(origin).inference}/models`, {
+    .get(`${getOtariEndpoints(origin).api}/models`, {
       headers: { Authorization: `Bearer ${key}` },
       credentials: 'omit',
       redirect: 'error',
@@ -108,7 +115,7 @@ export const useOtariConnectionState = (
     const id = await saveProviderConnection(db, {
       provider: 'otari',
       name: 'Otari',
-      url: getOtariEndpoints(origin).inference,
+      url: getOtariEndpoints(origin).api,
       authMethod: 'oauth',
       credentials: { access_token: key },
       attempt,
@@ -124,10 +131,11 @@ export const useOtariConnectionState = (
   }
   const [returned] = useState(() => getOtariBrowserReturn(context))
   const [draft] = useState(() => getOtariBrowserDraft(context))
-  const initialOrigin = returned?.origin ?? draft?.origin ?? defaultOtariOrigin
+  // The US API host and otari.ai are one region, and the picker lists only otari.ai.
+  const initialOrigin = getOtariAuthorizationOrigin(returned?.origin ?? draft?.origin ?? defaultOtariOrigin)
   const [state, update] = useReducer((state: State, action: Partial<State>) => ({ ...state, ...action }), {
     origin: initialOrigin,
-    isCustomUrl: initialOrigin !== defaultOtariOrigin,
+    isCustomUrl: !isHostedOtariOrigin(initialOrigin),
     operation: returned ? 'connect' : null,
     key: '',
     connectionId: null,
@@ -151,7 +159,7 @@ export const useOtariConnectionState = (
     const searchSelection = useSearchProviderStore.getState()
     const connectionId = state.connectionId ?? (await saveOtariConnection(origin, key, attempt, controller))
     const { connection, apiKey } = await resolveProviderConnection(db, connectionId)
-    if (connection.url !== getOtariEndpoints(origin).inference || apiKey !== key) {
+    if (connection.url !== getOtariEndpoints(origin).api || apiKey !== key) {
       throw new Error('The provider connection changed. Connect again to load its models.')
     }
     controller.signal.throwIfAborted()
@@ -159,7 +167,7 @@ export const useOtariConnectionState = (
     try {
       const [models, searchStatus] = await Promise.all([
         dependencies.loadModels(origin, key, controller.signal),
-        loadOtariSearchStatus(getOtariEndpoints(origin).inference, key, controller.signal),
+        loadOtariSearchStatus(getOtariEndpoints(origin).api, key, controller.signal),
       ])
       const current = await resolveProviderConnection(db, connectionId)
       if (current.connection.updatedAt !== connection.updatedAt || current.apiKey !== key) {
@@ -293,7 +301,7 @@ export const useOtariConnectionState = (
         providerConnectionId: state.connectionId,
         provider: 'otari' as const,
         model: state.selected,
-        url: getOtariEndpoints(state.origin).inference,
+        url: getOtariEndpoints(state.origin).api,
         apiKey: state.key,
       }
       const tools = await createDefaultProbe()(

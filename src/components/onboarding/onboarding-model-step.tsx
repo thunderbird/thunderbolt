@@ -4,7 +4,6 @@
 
 import { useId } from 'react'
 import { shouldDisableAddModel } from '@/settings/models/model-policy'
-import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { getOtariBrowserReturn, getOtariBrowserDraft } from '@/lib/otari-browser-auth'
 import { OtariConnection } from '@/components/otari-connection'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -30,28 +29,19 @@ type OnboardingModelStepProps = {
 }
 
 const OnboardingModelStep = (props: OnboardingModelStepProps) => {
-  const { otariEnabled, isLoading } = useProviderVisibility()
   const modelState = useOnboardingModelState()
-  if (isLoading || modelState.isLoading) {
+  if (modelState.isLoading) {
     return <Loader2 className="size-6 animate-spin self-center text-muted-foreground" />
   }
-  return (
-    <OnboardingModelStepContent
-      key={String(otariEnabled)}
-      {...props}
-      otariEnabled={otariEnabled}
-      modelState={modelState}
-    />
-  )
+  return <OnboardingModelStepContent {...props} modelState={modelState} />
 }
 
 const OnboardingModelStepContent = ({
   onBack,
   onContinue,
   onSkip,
-  otariEnabled,
   modelState,
-}: OnboardingModelStepProps & { otariEnabled: boolean; modelState: ReturnType<typeof useOnboardingModelState> }) => {
+}: OnboardingModelStepProps & { modelState: ReturnType<typeof useOnboardingModelState> }) => {
   const { t } = useLingui()
   const addProviderFormId = useId()
   const { connectedProviders, disconnectProvider } = modelState
@@ -59,7 +49,7 @@ const OnboardingModelStepContent = ({
     connectedProviders,
     undefined,
     onContinue,
-    otariEnabled && (getOtariBrowserReturn('onboarding') || getOtariBrowserDraft('onboarding'))
+    getOtariBrowserReturn('onboarding') || getOtariBrowserDraft('onboarding')
       ? { initialProvider: 'otari', initialView: 'otari' }
       : {},
   )
@@ -122,17 +112,15 @@ const OnboardingModelStepContent = ({
                   checked={state.selection === 'tinfoil'}
                   onSelect={() => state.selectProvider('tinfoil')}
                 />
-                {otariEnabled && (
-                  <OnboardingChoiceCard
-                    name="ai-provider"
-                    value="otari"
-                    label={t`Otari`}
-                    disabled={busy}
-                    icon={<ProviderBrandLogo provider="otari" />}
-                    checked={state.selection === 'otari'}
-                    onSelect={() => state.selectProvider('otari')}
-                  />
-                )}
+                <OnboardingChoiceCard
+                  name="ai-provider"
+                  value="otari"
+                  label={t`Otari`}
+                  disabled={busy}
+                  icon={<ProviderBrandLogo provider="otari" />}
+                  checked={state.selection === 'otari'}
+                  onSelect={() => state.selectProvider('otari')}
+                />
                 <OnboardingChoiceCard
                   name="ai-provider"
                   value="custom"

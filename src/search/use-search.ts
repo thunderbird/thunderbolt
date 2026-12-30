@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useQuery } from '@powersync/tanstack-react-query'
+import { unshippedBuiltInSkillSql } from '@/defaults/skills'
 import { planSearchQuery, toLikePattern, type SearchQueryPlan } from './query-plan'
 import { searchEntities } from './registry'
 import { bm25Sql, bodyColumnIndex } from './search-sql'
@@ -73,7 +74,13 @@ export const buildSearchStatement = (
 ): SearchStatement => {
   // Excluded in the query, not after it: the LIMIT below would otherwise let
   // hidden types fill every slot and starve the rows the caller can show.
-  const excludeSql = excludeTypes.length > 0 ? `entity_type NOT IN (${excludeTypes.map(() => '?').join(', ')})` : ''
+  const excludeTypesSql =
+    excludeTypes.length > 0 ? `entity_type NOT IN (${excludeTypes.map(() => '?').join(', ')})` : ''
+  // A built-in skill a newer build synced here is hidden everywhere, search included (see `selectListedSkillRows`).
+  // The index keeps the row so the newer device's search is unaffected.
+  const excludeSql = [excludeTypesSql, `NOT (entity_type = 'skill' AND ${unshippedBuiltInSkillSql()})`]
+    .filter(Boolean)
+    .join(' AND ')
   const likeSql = plan.substrings.map(() => likeClause).join(' AND ')
   const likeParameters = plan.substrings.flatMap((term) => {
     const pattern = toLikePattern(term)

@@ -3,8 +3,9 @@ name: CodeQL
 # Advanced setup, replacing the repository's CodeQL default setup (Settings → Code
 # security → CodeQL must be set to Advanced, or the uploads are rejected). Same
 # languages, build modes, query suite and categories as default setup, so existing
-# alerts carry over. The one difference: Swift needs a macOS runner for ~18 min and
-# the repo has a handful of Swift files, so it runs only when they change, plus weekly.
+# alerts carry over. The one difference: every language but JavaScript/TypeScript runs
+# only when its files change, plus weekly. Rust takes ~9 min and Swift ~18 min on macOS,
+# and most pushes touch neither.
 
 on:
   pull_request:
@@ -17,7 +18,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  # Per commit on main: a push dropped from a shared queue would leave its languages unscanned until Monday.
+  group: codeql-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -31,7 +33,8 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      swift: ${{ steps.filter.outputs.swift }}
+      # JSON array of the filters below that matched, so name them after CodeQL's languages.
+      languages: ${{ steps.filter.outputs.changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,16 +43,57 @@ jobs:
         id: filter
         with:
           filters: |
+            actions:
+              - '.github/workflows/**'
+              - '**/action.yml'
+              - '**/action.yaml'
+            python:
+              - '**/*.py'
+              - '.github/workflows/codeql.yml'
+            rust:
+              - '**/*.rs'
+              - '**/Cargo.toml'
+              - '**/Cargo.lock'
+              - '**/.cargo/**'
+              - '**/rust-toolchain*'
+              - '.github/workflows/codeql.yml'
             swift:
               - '**/*.swift'
               - 'src-tauri/plugins/tauri-plugin-passkey/ios/**'
               - 'src-tauri/plugins/tauri-plugin-passkey/swift-lib/**'
               - '.github/workflows/codeql.yml'
 
+  # Not behind `changes`: nearly every push touches JS/TS, and `needs` would queue it twice.
   analyze:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: Analyze (${{ matrix.language }})
+    name: Analyze (javascript-typescript)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          dependency-caching: true
+
+      - uses: github/codeql-action/analyze@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
+        with:
+          category: /language:javascript-typescript
+
+  analyze-changed:
+    name: Analyze (${{ matrix.language }})
+    needs: changes
+    # `[]` means no language changed. An empty output means `changes` was skipped (schedule, dispatch) or failed: scan all.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.languages != '[]' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 60
     permissions:
       actions: read
@@ -58,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, javascript-typescript, python, rust]
+        language: ${{ fromJSON(needs.changes.outputs.languages || '["actions", "python", "rust", "swift"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,37 +111,12 @@ jobs:
       - uses: github/codeql-action/init@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.language == 'swift' && 'autobuild' || 'none' }}
           dependency-caching: true
+
+      - uses: github/codeql-action/autobuild@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
+        if: matrix.language == 'swift'
 
       - uses: github/codeql-action/analyze@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
         with:
           category: /language:${{ matrix.language }}
-
-  analyze-swift:
-    name: Analyze (swift)
-    needs: changes
-    # The schedule and dispatch skip `changes`, so they always scan.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.outputs.swift == 'true' || needs.changes.result == 'skipped') }}
-    runs-on: macos-latest
-    timeout-minutes: 60
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: github/codeql-action/init@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
-        with:
-          languages: swift
-          build-mode: autobuild
-          dependency-caching: true
-
-      - uses: github/codeql-action/autobuild@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
-
-      - uses: github/codeql-action/analyze@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
-        with:
-          category: /language:swift

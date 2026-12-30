@@ -422,13 +422,14 @@ jobs:
     if: >-
       always() && !cancelled() && github.workflow == 'Nightly E2E' &&
       github.ref == 'refs/heads/main' &&
-      (contains(needs.*.result, 'failure') || !contains(needs.*.result, 'skipped'))
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
+      !contains(needs.*.result, 'skipped'))
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+      conclusion: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

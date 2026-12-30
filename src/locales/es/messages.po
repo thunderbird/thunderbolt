@@ -351,15 +351,7 @@ msgstr "{agentName} no admite archivos adjuntos. Quita los archivos adjuntos par
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
-msgstr ""
-
-#: admin/screens/usage-limits/usage-limit-control.tsx
-#~ msgid "{amount} / month"
-#~ msgstr ""
-
-#: admin/screens/usage/usage-limits-tab.tsx
-#~ msgid "{amount} a month"
-#~ msgstr ""
+msgstr "{agentName} recibe este chat y gestiona su propia conexión con el modelo. Este dispositivo no ha verificado el entorno de ejecución del agente."
 
 #: admin/screens/usage-limits/usage-limit-control.tsx
 msgid "{amount} from {groupName}"
@@ -571,14 +563,6 @@ msgstr[1] "# gráficos o imágenes que no se muestran completos"
 msgstr[2] "# gráficos o imágenes que no se muestran completos"
 
 #: admin/screens/usage/member-usage-detail.tsx
-#~ msgid "{limit} a month, set by the {group} group."
-#~ msgstr ""
-
-#: admin/screens/usage/member-usage-detail.tsx
-#~ msgid "{limit} a month, set on this member."
-#~ msgstr ""
-
-#: admin/screens/usage/member-usage-detail.tsx
 msgid "{limit} per month, set by the {group} group."
 msgstr ""
 
@@ -725,10 +709,6 @@ msgstr[1] ""
 #: admin/components/usage-limit-meter.tsx
 msgid "{spent} of {limit}"
 msgstr ""
-
-#: admin/screens/usage/usage-period-menu.tsx
-#~ msgid "{start} – {end}"
-#~ msgstr ""
 
 #: admin/screens/members/link-review-panel.tsx
 msgid "{status} · Decided {decidedAt}"
@@ -1354,7 +1334,7 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
-msgstr ""
+msgstr "Privacidad del agente"
 
 #: admin/screens/agents/agent-editor.tsx
 msgid "Agent sections"
@@ -1500,7 +1480,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "An encrypted agent connection alone does not verify the agent or its model provider."
-msgstr ""
+msgstr "Que la conexión con el agente esté cifrada no basta para verificar el agente ni su proveedor de modelos."
 
 #: src/lib/sso-error-messages.ts
 msgid "An existing {appName} account already uses this email. Your administrator needs to approve linking it to this sign-in."
@@ -2996,7 +2976,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Connection details"
-msgstr ""
+msgstr "Detalles de la conexión"
 
 #: src/settings/connections/provider-connection-detail.tsx
 #~ msgid "Connection disabled"
@@ -3026,7 +3006,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-control.tsx
 msgid "Connection privacy: {label}"
-msgstr ""
+msgstr "Privacidad de la conexión: {label}"
 
 #: src/components/chat/error-message.tsx
 msgid "Connection problem. Check your internet and try again."
@@ -3067,11 +3047,11 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Connection verified"
-msgstr ""
+msgstr "Conexión verificada"
 
 #: src/components/chat/attestation/attestation-modal.tsx
 msgid "Connection Verified"
-msgstr ""
+msgstr "Conexión verificada"
 
 #: admin/screens/org-connections/org-connection-test-copy.ts
 msgid "Connection works"
@@ -3507,7 +3487,7 @@ msgstr ""
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "Could not verify Tinfoil's secure environment. Finish any macOS keychain prompts, then try again."
-msgstr ""
+msgstr "No se pudo verificar el entorno seguro de Tinfoil. Completa las solicitudes del llavero de macOS, si hay alguna, e inténtalo de nuevo."
 
 #: src/settings/passkeys.tsx
 #~ msgid "Couldn't add a passkey. Please try again."
@@ -3721,6 +3701,7 @@ msgid "Couldn't update. Please try again."
 msgstr "No se pudo actualizar. Inténtalo de nuevo."
 
 #: src/components/chat/error-message.tsx
+#: src/integrations/tinfoil-search/api.ts
 msgid "Couldn't verify the secure AI connection. This is usually temporary — try again in a moment."
 msgstr "No se pudo verificar la conexión segura con la IA. Suele ser temporal: inténtalo de nuevo en un momento."
 
@@ -3923,6 +3904,10 @@ msgstr "Datos"
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Los datos se guardan de forma segura en tu dispositivo."
+
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "Data region"
+msgstr ""
 
 #: admin/screens/usage/daily-cost-chart.tsx
 msgid "Day"
@@ -4608,10 +4593,6 @@ msgstr "Editar archivo"
 msgid "Edit Group"
 msgstr ""
 
-#: admin/screens/usage/member-usage-detail.tsx
-#~ msgid "Edit limit"
-#~ msgstr ""
-
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
 msgid "Edit MCP Server"
@@ -4749,7 +4730,7 @@ msgstr "Permite respuestas basadas en la ubicación"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Enclave endpoint"
-msgstr ""
+msgstr "Endpoint del enclave"
 
 #: src/components/chat/attestation/attestation-details.tsx
 #~ msgid "Enclave fingerprint"
@@ -4757,11 +4738,11 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Enclave measurement"
-msgstr ""
+msgstr "Medición del enclave"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Enclave-bound encryption key"
-msgstr ""
+msgstr "Clave de cifrado vinculada al enclave"
 
 #: src/components/chat/attestation/attestation-details.tsx
 #~ msgid "Encrypted connection"
@@ -4904,6 +4885,10 @@ msgstr "Introduce tu correo de trabajo para continuar con el inicio de sesión d
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Entra ID, Okta, Keycloak and most providers."
 #~ msgstr ""
+
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "European Union"
+msgstr ""
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Event"
@@ -5261,10 +5246,6 @@ msgstr ""
 #~ msgid "From {groupName} in {connectionName}"
 #~ msgstr ""
 
-#: admin/screens/usage-limits/usage-limit-control.tsx
-#~ msgid "From {groupName}: {amount}"
-#~ msgstr ""
-
 #: admin/components/agent-access-summary.tsx
 msgid "From {name}"
 msgstr ""
@@ -5478,7 +5459,7 @@ msgstr "Respuesta háptica"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Hardware attestation"
-msgstr ""
+msgstr "Atestación de hardware"
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "Having a problem with this chat?"
@@ -6614,7 +6595,7 @@ msgstr "Coincide con la respuesta"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Matching measurements"
-msgstr ""
+msgstr "Mediciones coincidentes"
 
 #: src/components/window-controls.tsx
 msgid "Maximize"
@@ -6715,10 +6696,6 @@ msgstr ""
 #: admin/screens/usage/usage-settings-tab.tsx
 msgid "Members see how much of each of their limits they have used, as a percentage, in the account menu. They never see amounts in dollars or anyone else's usage."
 msgstr ""
-
-#: admin/screens/usage/usage-settings-tab.tsx
-#~ msgid "Members see their own spend this month and their limit in the account menu. They never see anyone else's."
-#~ msgstr ""
 
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
@@ -7741,8 +7718,8 @@ msgid "Off"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
-msgstr "Desactivado: las solicitudes de modelos y MCP con tu propia clave salen directamente de este dispositivo. Activado: pasan por el backend de {appName}. Los modelos locales (loopback) siempre se conectan directamente."
+#~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
+#~ msgstr "Desactivado: las solicitudes de modelos y MCP con tu propia clave salen directamente de este dispositivo. Activado: pasan por el backend de {appName}. Los modelos locales (loopback) siempre se conectan directamente."
 
 #: src/settings/preferences.tsx
 #~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."
@@ -8071,7 +8048,6 @@ msgid "Organize chats with projects."
 msgstr ""
 
 #: src/components/onboarding/onboarding-model-step.tsx
-#: src/settings/preferences.tsx
 msgid "Otari"
 msgstr ""
 
@@ -8467,7 +8443,7 @@ msgstr "Privado"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Private inference"
-msgstr ""
+msgstr "Inferencia privada"
 
 #: src/lib/tool-metadata.ts
 msgid "Processing…"
@@ -8774,7 +8750,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Release digest"
-msgstr ""
+msgstr "Digest de la versión"
 
 #: admin/screens/domains/domain-claim-section.tsx
 msgid "Release the claim before removing this domain."
@@ -9087,10 +9063,6 @@ msgstr "¿Restablecer la base de datos local?"
 msgid "Reset to Default"
 msgstr "Restablecer el valor predeterminado"
 
-#: src/components/member-usage-summary.tsx
-#~ msgid "Resets on {resetDate}"
-#~ msgstr ""
-
 #: src/settings/preferences.tsx
 msgid "Resetting…"
 msgstr "Restableciendo…"
@@ -9310,6 +9282,10 @@ msgstr ""
 #: admin/screens/members/member-roles-section.tsx
 msgid "Roles"
 msgstr ""
+
+#: src/settings/preferences.tsx
+msgid "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
+msgstr "Envía la mayoría de las solicitudes de modelos y herramientas a través del backend de {appName}, de modo que los proveedores ven su dirección IP en lugar de la tuya."
 
 #. placeholder {0}: formatters.number(maxRows)
 #. placeholder {1}: formatters.number(rows)
@@ -9714,9 +9690,9 @@ msgstr "Buscar proyectos"
 msgid "Search provider"
 msgstr ""
 
-#: src/lib/tools.ts
-#~ msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
-#~ msgstr ""
+#: src/integrations/tinfoil-search/api.ts
+msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
+msgstr "El proveedor de búsqueda cambió o se desconectó. Envía un mensaje nuevo para usar el proveedor actual."
 
 #: src/settings/connections/provider-connection-detail.tsx
 #~ msgid "Search settings"
@@ -9944,6 +9920,14 @@ msgstr ""
 msgid "Service provider metadata"
 msgstr ""
 
+#: src/components/sidebar-footer.tsx
+msgid "Session ended"
+msgstr ""
+
+#: src/components/sidebar-footer.tsx
+msgid "Session ended. Sign in again"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Session expired"
 msgstr ""
@@ -9955,14 +9939,6 @@ msgstr ""
 #: admin/screens/usage/usage-limits-tab.tsx
 msgid "Set a group limit"
 msgstr ""
-
-#: admin/screens/usage/usage-limits-tab.tsx
-#~ msgid "Set a member limit"
-#~ msgstr ""
-
-#: admin/screens/usage/usage-limits-tab.tsx
-#~ msgid "Set a monthly limit from a member's or a group's panel."
-#~ msgstr ""
 
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "Set by server settings"
@@ -10165,6 +10141,15 @@ msgstr "Iniciar sesión"
 msgid "Sign In"
 msgstr "Iniciar sesión"
 
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again"
+msgstr ""
+
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again to keep syncing. Your chats on this device are still here."
+msgstr ""
+
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "Sign in faster next time"
@@ -10314,7 +10299,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Signed build provenance"
-msgstr ""
+msgstr "Procedencia firmada de la compilación"
 
 #: admin/api/audit-action-labels.ts
 msgid "Signed in"
@@ -10507,7 +10492,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Source repository"
-msgstr ""
+msgstr "Repositorio de código fuente"
 
 #: admin/screens/usage/daily-cost-chart.tsx
 msgid "Sources"
@@ -10981,7 +10966,7 @@ msgstr "La memoria compactada seguía superando el límite, así que no se modif
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
-msgstr ""
+msgstr "No se pudo verificar la conexión. Se necesita una conexión verificada antes de enviar nada a este proveedor."
 
 #: admin/screens/members/invitation-hold-labels.ts
 msgid "The connection they came through doesn't claim this address's domain."
@@ -11737,7 +11722,7 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "This model is marked private, but this device cannot verify its provider yet."
-msgstr ""
+msgstr "Este modelo está marcado como privado, pero este dispositivo todavía no puede verificar a su proveedor."
 
 #: src/components/chat/error-message.tsx
 msgid "This model is no longer available. Choose another model to continue."
@@ -11940,8 +11925,12 @@ msgid "This transcript is too large to upload."
 msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This URL points at a private or internal address."
-msgstr ""
+#~ msgid "This URL points at a private or internal address."
+#~ msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This URL points at an address this server isn't allowed to reach."
+msgstr "Esta URL apunta a una dirección a la que este servidor no tiene permiso para acceder."
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
@@ -12098,11 +12087,11 @@ msgstr ""
 
 #: src/integrations/tinfoil-search/api.ts
 msgid "Tinfoil could not retrieve this page."
-msgstr ""
+msgstr "Tinfoil no pudo obtener esta página."
 
 #: src/integrations/tinfoil-search/api.ts
-msgid "Tinfoil returned an empty web tool response."
-msgstr ""
+#~ msgid "Tinfoil returned an empty web tool response."
+#~ msgstr ""
 
 #: src/integrations/tinfoil-search/attested-fetch.ts
 #~ msgid "Tinfoil search attestation could not be verified."
@@ -12134,7 +12123,7 @@ msgstr ""
 
 #: src/integrations/tinfoil-search/api.ts
 msgid "Tinfoil web search failed. Check your connection and subscription, then try again."
-msgstr ""
+msgstr "La búsqueda web de Tinfoil falló. Comprueba tu conexión y tu suscripción, e inténtalo de nuevo."
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: admin/screens/usage/usage-custom-range.tsx
@@ -12388,6 +12377,10 @@ msgstr ""
 msgid "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 msgstr "Por desgracia, la base de datos local tuvo un error al migrarse a la última versión de esta app. Eliminar tus datos locales resolverá el problema, pero perderás de forma permanente tus ajustes y tu historial de chats. Esta acción no se puede deshacer."
 
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "United States"
+msgstr ""
+
 #: src/components/context-overflow-modal.tsx
 msgid "unknown"
 msgstr "desconocida"
@@ -12586,17 +12579,9 @@ msgstr ""
 msgid "Usage limit for {name}: {0}"
 msgstr ""
 
-#: admin/screens/usage-limits/usage-limit-control.tsx
-#~ msgid "Usage limit for {name}: {label}"
-#~ msgstr ""
-
 #: admin/screens/usage/usage-page.tsx
 msgid "Usage sections"
 msgstr ""
-
-#: admin/screens/usage-limits/usage-this-month.tsx
-#~ msgid "Usage this month"
-#~ msgstr ""
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
@@ -12771,11 +12756,11 @@ msgstr "Código de verificación"
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verification covers model inference. Connected tools and external services have their own privacy boundaries."
-msgstr ""
+msgstr "La verificación cubre la inferencia del modelo. Las herramientas conectadas y los servicios externos tienen sus propios límites de privacidad."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verification failed"
-msgstr ""
+msgstr "No se pudo verificar"
 
 #: src/components/magic-link-verify.tsx
 msgid "Verification Failed"
@@ -12790,11 +12775,11 @@ msgstr "La verificación falló. Inténtalo de nuevo."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verification timed out. A verified connection is required before sending to this provider."
-msgstr ""
+msgstr "Se agotó el tiempo de verificación. Se necesita una conexión verificada antes de enviar nada a este proveedor."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verification unavailable"
-msgstr ""
+msgstr "Verificación no disponible"
 
 #: admin/screens/domains/domain-status-badge.tsx
 msgid "Verified"
@@ -12802,7 +12787,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Verified on this device"
-msgstr ""
+msgstr "Verificada en este dispositivo"
 
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Verify"
@@ -12814,7 +12799,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verify connection"
-msgstr ""
+msgstr "Verificar la conexión"
 
 #: admin/screens/domains/domains-page.tsx
 #~ msgid "Verify the domains your organization owns, then decide how people on each one join."
@@ -12834,7 +12819,7 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verifying connection…"
-msgstr ""
+msgstr "Verificando la conexión…"
 
 #: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
@@ -13277,6 +13262,11 @@ msgstr ""
 #~ msgid "You must be signed in to import data."
 #~ msgstr "Tienes que iniciar sesión para importar datos."
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
+msgstr ""
+
 #: src/settings/encryption/passkey-section.tsx
 msgid "You won't be able to sign in or unlock sync with this passkey anymore. Devices that are already set up keep working."
 msgstr "Ya no podrás iniciar sesión ni desbloquear la sincronización con esta llave de acceso. Los dispositivos que ya están configurados seguirán funcionando."
@@ -13469,11 +13459,11 @@ msgstr "El servidor de tu despliegue"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Your device checks the enclave hardware and signed build before sending to {provider}."
-msgstr ""
+msgstr "Tu dispositivo comprueba el hardware del enclave y la compilación firmada antes de enviar nada a {provider}."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Your device verified {provider}'s confidential inference endpoint. Model request bodies are encrypted for that enclave."
-msgstr ""
+msgstr "Tu dispositivo verificó el endpoint de inferencia confidencial de {provider}. El contenido de las solicitudes al modelo se cifra para ese enclave."
 
 #: src/components/chat/attestation/attestation-control.tsx
 #~ msgid "Your device verified {provider}'s confidential inference endpoint. Requests are encrypted to that endpoint."
@@ -13629,6 +13619,11 @@ msgstr ""
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "Otro dispositivo denegó tu solicitud para sincronizar este dispositivo. Puedes intentarlo de nuevo o cerrar este diálogo."
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Your session ended"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."
 msgstr ""
@@ -13639,15 +13634,11 @@ msgstr ""
 
 #: src/lib/tinfoil-auth.ts
 msgid "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections."
-msgstr ""
+msgstr "Tu conexión con Tinfoil ha caducado. Vuelve a conectar Tinfoil en Ajustes → Conexiones."
 
 #: src/components/member-usage-summary.tsx
 msgid "Your usage"
 msgstr ""
-
-#: src/components/member-usage-summary.tsx
-#~ msgid "Your usage this month"
-#~ msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Zero Logs"

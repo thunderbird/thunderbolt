@@ -90,6 +90,7 @@ Anything OpenAI-compatible, plus native support for Anthropic. In _Settings → 
 | OpenAI                                 | Yes                               |
 | OpenRouter                             | Yes                               |
 | Tinfoil                                | Yes                               |
+| Otari                                  | Sign in, or use a key             |
 | Custom, any OpenAI-compatible endpoint | Only if the endpoint requires one |
 
 The custom option is how you reach a local Ollama or llama.cpp server on the same machine, or a model of your own published on an address the app can reach over HTTPS. A model server that is only reachable on your internal network will not work from the browser app.

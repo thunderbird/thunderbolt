@@ -5,7 +5,16 @@
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { e2eeProvisioningSettledEvent } from '@/hooks/use-e2ee-ready'
 import { dispatchMigrationRecoveryKey } from '@/hooks/use-migration-recovery-key'
-import { clearAllKeys, generateKeyPair, generateMlKemKeyPair, storeKeyPair } from '@/crypto'
+import { postKeysSyncMessage } from '@/db/encryption'
+import {
+  clearAllKeys,
+  generateAK,
+  generateKeyPair,
+  storeAK,
+  storeDEK,
+  generateMlKemKeyPair,
+  storeKeyPair,
+} from '@/crypto'
 import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import { createSpyHttpClient } from '@/test-utils/http-client-spy'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
@@ -17,6 +26,7 @@ import 'fake-indexeddb/auto'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as setupHook from '@/hooks/use-sync-setup'
+import * as syncState from '@/db/powersync/sync-state'
 import * as encryption from '@/services/encryption'
 import { SyncSetupModal } from './sync-setup-modal'
 
@@ -188,6 +198,114 @@ describe('SyncSetupModal', () => {
       })
 
       expect(screen.getByText('Save your new recovery phrase')).toBeTruthy()
+    })
+  })
+
+  describe('yielding to keys stored by another tab', () => {
+    const storeKeysFromAnotherTab = async () => {
+      await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+      await storeDEK('0', 'd3JhcHBlZA==')
+      postKeysSyncMessage({ type: 'invalidate' })
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await act(async () => getClock().runAllAsync())
+      }
+    }
+
+    it('completes an idle wizard', async () => {
+      const { onComplete } = renderModal()
+      await act(async () => getClock().runAllAsync())
+
+      await storeKeysFromAnotherTab()
+
+      expect(onComplete).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not complete while the entry checks are still running', async () => {
+      const onComplete = mock(() => {})
+      const TestProvider = createTestProvider({ httpClient: createMockHttpClient(null) })
+      render(<SyncSetupModal open checking onOpenChange={mock(() => {})} onComplete={onComplete} />, {
+        wrapper: TestProvider,
+      })
+
+      await storeKeysFromAnotherTab()
+
+      expect(onComplete).not.toHaveBeenCalled()
+    })
+
+    // First-device setup stores the keys and announces them to every tab, this one included, before
+    // it shows the recovery phrase. Yielding then would close the wizard on the user's own enrollment.
+    describe('on the intro step', () => {
+      const renderIntro = (isLoading: boolean) => {
+        const wrapper = createTestProvider({ httpClient: createMockHttpClient(null) })
+        const hook = renderHook(() => setupHook.useSyncSetup(), { wrapper })
+        const completeMigration = mock(async () => true)
+        const setup = {
+          ...hook.result.current,
+          step: 'intro' as const,
+          entryChecked: true,
+          isLoading,
+          completeMigration,
+          reset: () => {},
+        }
+        hook.unmount()
+        const useSetup = spyOn(setupHook, 'useSyncSetup').mockReturnValue(setup)
+        const onComplete = mock(() => {})
+        render(<SyncSetupModal open onOpenChange={mock()} onComplete={onComplete} />, { wrapper })
+        return { completeMigration, restore: () => useSetup.mockRestore() }
+      }
+
+      it('does not yield while its own Continue is in flight', async () => {
+        const { completeMigration, restore } = renderIntro(true)
+        try {
+          await act(async () => getClock().runAllAsync())
+
+          await storeKeysFromAnotherTab()
+
+          expect(completeMigration).not.toHaveBeenCalled()
+        } finally {
+          restore()
+        }
+      })
+
+      it('yields once Continue is not in flight', async () => {
+        const { completeMigration, restore } = renderIntro(false)
+        try {
+          await act(async () => getClock().runAllAsync())
+
+          await storeKeysFromAnotherTab()
+
+          expect(completeMigration).toHaveBeenCalledTimes(1)
+        } finally {
+          restore()
+        }
+      })
+    })
+  })
+
+  describe('dismissing the wizard', () => {
+    const dismissWith = async (error: string | null) => {
+      const wrapper = createTestProvider({ httpClient: createMockHttpClient(null) })
+      const hook = renderHook(() => setupHook.useSyncSetup(), { wrapper })
+      const setup = { ...hook.result.current, step: 'intro' as const, entryChecked: true, error, reset: () => {} }
+      hook.unmount()
+      const useSetup = spyOn(setupHook, 'useSyncSetup').mockReturnValue(setup)
+      const decline = spyOn(syncState, 'declineSyncSetup').mockResolvedValue()
+      try {
+        render(<SyncSetupModal open onOpenChange={mock()} onComplete={mock()} />, { wrapper })
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })))
+        return decline.mock.calls.length
+      } finally {
+        useSetup.mockRestore()
+        decline.mockRestore()
+      }
+    }
+
+    it('declines sync when the user closes a wizard that was working', async () => {
+      expect(await dismissWith(null)).toBe(1)
+    })
+
+    it('does not decline sync when the wizard is closed after an error', async () => {
+      expect(await dismissWith('Could not reach the server')).toBe(0)
     })
   })
 

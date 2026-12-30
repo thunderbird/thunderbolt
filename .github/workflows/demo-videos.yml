@@ -6,24 +6,29 @@ on:
     paths:
       - '.agents/skills/thunder-demo-videos/**'
       - '.github/workflows/demo-videos.yml'
-      - 'package.json'
   push:
     branches: [main]
     paths:
       - '.agents/skills/thunder-demo-videos/**'
       - '.github/workflows/demo-videos.yml'
+      # Only its `test:demo-videos` line matters here, so a PR that edits package.json does not start these jobs.
       - 'package.json'
 
 permissions:
   contents: read
 
 concurrency:
-  group: demo-videos-${{ github.ref }}
+  # The release app only pushes version bumps to main (version strings and CHANGELOG.md). They skip these jobs, so
+  # the release gets the runners, and their own group keeps them from cancelling the previous commit's run.
+  group: >-
+    demo-videos-${{ github.ref }}${{ github.actor == 'thunderbolt-release-bot[bot]' && '-bump' || '' }}
   cancel-in-progress: true
 
 jobs:
   media-helpers:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      github.actor != 'thunderbolt-release-bot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -43,7 +48,9 @@ jobs:
         run: DEMO_PYTHON="$RUNNER_TEMP/demo-env/bin/python" bun run test:demo-videos
 
   native-recorder:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      github.actor != 'thunderbolt-release-bot[bot]'
     runs-on: macos-15
     timeout-minutes: 5
     steps:

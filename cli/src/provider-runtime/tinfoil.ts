@@ -16,7 +16,7 @@ import {
   type ReasoningCapabilities,
   type ReasoningEffort,
 } from '../../../shared/reasoning-effort.ts'
-import { SecureClient } from 'tinfoil'
+import { RouterHTTPClient } from 'tinfoil'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import { apiBaseUrl, backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
 import { abortable } from '../lib/abort.ts'
@@ -37,7 +37,7 @@ export type CreateTinfoilBindingOptions = {
   /** Whether to send images; known only from the catalog the model came from. */
   readonly supportsImages: boolean
   readonly onStoredSessionRejected: () => Promise<void>
-  readonly createSecureClient?: (options: ConstructorParameters<typeof SecureClient>[0]) => SecureClient
+  readonly createSecureClient?: typeof RouterHTTPClient.create
   readonly loadReasoningCapabilities?: (modelId: string) => Promise<ReasoningCapabilities>
   readonly advisorySignal?: AbortSignal
 }
@@ -58,19 +58,17 @@ const authenticatedSecureFetch =
   (
     credential: SessionCredential,
     model: string,
-    getClient: () => SecureClient | null,
+    secureFetch: (url: string, init: RequestInit) => Promise<Response>,
     onStoredSessionRejected: () => Promise<void>,
   ): AccountFetch =>
   async (input, init) => {
-    const client = getClient()
-    if (client === null) throw new Error('Tinfoil binding is disposed.')
     const headers = backendHeaders(init?.headers)
     headers.set(inferenceModelHeader, model)
     headers.delete('authorization')
     headers.delete('x-api-key')
     headers.set('authorization', `Bearer ${credential.bearer}`)
     const response = await translateAppVersionRejection(
-      await client.fetch(input instanceof Request ? input.url : String(input), { ...init, headers }),
+      await secureFetch(input instanceof Request ? input.url : String(input), { ...init, headers }),
     )
     if (!(await isSessionRejection(response))) return response
     try {
@@ -96,6 +94,12 @@ export const createTinfoilBinding = async (options: CreateTinfoilBindingOptions)
   if (!isSecureCloudUrl(options.credential.backendUrl)) {
     throw invalidTinfoilConfigError(
       'Confidential backend URL must use https (or loopback http) without credentials, a query, or a fragment.',
+    )
+  }
+  const { protocol, hostname } = new URL(options.credential.backendUrl)
+  if (protocol === 'http:' && hostname.endsWith('.localhost')) {
+    throw invalidTinfoilConfigError(
+      `Confidential models can't use plain http to "${hostname}". Use https, or http to localhost or 127.0.0.1.`,
     )
   }
   // A model an admin added carries no vendor and runs as a generic chat model; a seeded one must resolve.
@@ -124,15 +128,34 @@ export const createTinfoilBinding = async (options: CreateTinfoilBindingOptions)
     }
   })()
   const baseUrl = `${apiBaseUrl(options.credential.backendUrl)}/tinfoil`
-  const createSecureClient = options.createSecureClient ?? ((clientOptions) => new SecureClient(clientOptions))
-  let client: SecureClient | null = createSecureClient({
-    baseURL: baseUrl,
-    userCacheSecret: cacheSecretHex(options.credential.userCacheSecret),
-  })
+  const createSecureClient = options.createSecureClient ?? RouterHTTPClient.create
+  const userCacheSecret = cacheSecretHex(options.credential.userCacheSecret)
+  const disposal = new AbortController()
+  let client: Promise<RouterHTTPClient> | null = null
+  // Creating the client attests the enclave, so it waits for the first request and concurrent ones share it.
+  const secureFetch = async (url: string, init: RequestInit): Promise<Response> => {
+    disposal.signal.throwIfAborted()
+    const pending = (client ??= createSecureClient({
+      transport: { kind: 'ehbp', proxyURL: baseUrl },
+      userCacheSecret,
+      signal: disposal.signal,
+    }).catch((error) => {
+      client = null
+      throw error
+    }))
+    const created = await abortable(pending, AbortSignal.any([disposal.signal, ...(init.signal ? [init.signal] : [])]))
+    try {
+      return await created.fetch(url, init)
+    } catch (error) {
+      // A client never leaves the router it started with, so replace it once that router fails verification.
+      if (client === pending && created.currentVerification() === undefined) client = null
+      throw error
+    }
+  }
   const fetchFn = authenticatedSecureFetch(
     options.credential,
     options.model.model,
-    () => client,
+    secureFetch,
     options.onStoredSessionRejected,
   )
 
@@ -161,10 +184,11 @@ export const createTinfoilBinding = async (options: CreateTinfoilBindingOptions)
   const provider = built.models.getProvider(providerId)
   if (!provider) throw new Error('Tinfoil provider construction failed.')
   const dispose: PreparedPiBinding['dispose'] = async () => {
-    if (client === null) return
-    const activeClient = client
-    client = null
-    activeClient.reset()
+    if (disposal.signal.aborted) return
+    disposal.abort(new Error('Tinfoil binding is disposed.'))
+    // The abort rejects a creation in flight; one that finished anyway still has to be closed.
+    const created = await client?.catch(() => null)
+    await created?.close()
   }
 
   return {

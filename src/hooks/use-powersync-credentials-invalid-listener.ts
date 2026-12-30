@@ -6,11 +6,17 @@ import { useDatabase, useHttpClient } from '@/contexts'
 import { getDevice } from '@/dal'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
 import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
-import type { CredentialsInvalidReason } from '@/db/powersync/connector'
 import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
 import { clearAuthToken, getAuthToken, getDeviceId } from '@/lib/auth-token'
 import { clearLocalData as defaultClearLocalData } from '@/lib/cleanup'
-import { getLocalDataStatus, subscribeLocalDataStatus } from '@/lib/local-data-owner'
+import {
+  discardHeldCredentialsInvalid,
+  takeUndeliveredCredentialsInvalid,
+  type CredentialsInvalidReason,
+} from '@/lib/held-credentials-invalid'
+import { getLocalDataStatus, isOpenLocalDataAnonymous, subscribeLocalDataStatus } from '@/lib/local-data-owner'
+import { getStoredTokenAccount } from '@/lib/session-cache'
+import { getSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -90,12 +96,10 @@ export const usePowerSyncCredentialsInvalidListener = ({
 
   // Handle 401/410/403 from verify endpoint or PowerSync token refresh (event-driven).
   useEffect(() => {
-    const handler = (event: Event) => {
+    const handleReason = (reason: CredentialsInvalidReason) => {
       if (hasTriggeredResetRef.current) {
         return
       }
-
-      const reason = (event as CustomEvent<{ reason: CredentialsInvalidReason }>).detail?.reason
 
       if (reason === 'session_expired') {
         // A revocation or account deletion already returned above via hasTriggeredResetRef,
@@ -104,6 +108,14 @@ export const usePowerSyncCredentialsInvalidListener = ({
           return
         }
         hasDispatchedSignInModalRef.current = true
+        // A token still here means the server just refused it. Without one this is another tab
+        // signing out, which needs no notice. An anonymous session has no account to return to.
+        // A note already here came from the boot check. Without a known account, the open slot
+        // still says whether its owner was anonymous.
+        const user = getStoredTokenAccount()
+        if (getAuthToken() && !(user?.isAnonymous ?? isOpenLocalDataAnonymous()) && !getSessionEnded()) {
+          markSessionEnded(user?.email ?? undefined)
+        }
         // Clear the dead token and stop sync so PowerSync stops looping on 401s; preserve DB,
         // encryption keys, and device id. Sign-in success re-enables sync (sign-in-modal-context).
         clearAuthToken()
@@ -129,7 +141,17 @@ export const usePowerSyncCredentialsInvalidListener = ({
       void performCredentialsInvalidReset(resetRedirects[reason] ?? '/', clearLocalData)
     }
 
+    const handler = (event: Event) => {
+      discardHeldCredentialsInvalid()
+      handleReason((event as CustomEvent<{ reason: CredentialsInvalidReason }>).detail?.reason)
+    }
+
     window.addEventListener(powersyncCredentialsInvalid, handler)
+    // A rejection reported before this listener mounted, such as the keyless boot probe's, is handled now.
+    const undelivered = takeUndeliveredCredentialsInvalid()
+    if (undelivered) {
+      handleReason(undelivered)
+    }
     return () => window.removeEventListener(powersyncCredentialsInvalid, handler)
   }, [clearLocalData, httpClient])
 

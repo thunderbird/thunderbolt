@@ -1,6 +1,4 @@
-# Run by `verify.ts` after Cloud sign-in on the onboarding build. Privacy was accepted before choosing Cloud;
-# skip the optional Google connection only when the finding needs a later screen. verify.ts adds its next text
-# to the `when` as `notVisible`.
+# After sign-in, verify.ts adds a notVisible condition so a flow that needs Connect Google stays on that screen.
 - extendedWaitUntil:
     visible: Onboarding Wizard
     timeout: 120000

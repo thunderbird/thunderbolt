@@ -38,16 +38,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
-
       - name: Install dependencies
         run: |
           bun install --frozen-lockfile
@@ -121,13 +111,13 @@ jobs:
     if: >-
       always() && !cancelled() && github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
-      (needs.keycloak.result == 'success' || needs.keycloak.result == 'failure')
+      needs.keycloak.result != 'skipped'
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ needs.keycloak.result }}
+      conclusion: ${{ needs.keycloak.result == 'success' && 'success' || 'failure' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

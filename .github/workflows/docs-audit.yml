@@ -29,7 +29,7 @@ permissions: {}
 
 env:
   DOCS_AUDIT_MAX_BUDGET_USD: 15
-  DOCS_AUDIT_MAX_TURNS: 200
+  DOCS_AUDIT_MAX_TURNS: 540
   DOCS_AUDIT_OUT: docs-audit-out
   DOCS_AUDIT_PATCH: docs-audit-out/docs.patch
   DOCS_AUDIT_SUMMARY: docs-audit-out/summary.md

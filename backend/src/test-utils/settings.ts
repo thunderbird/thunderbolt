@@ -117,5 +117,6 @@ export const createTestSettings = (overrides: Partial<Settings> = {}): Settings 
   agentTimezone: 'UTC',
   allowAnonymousAgentDiscovery: false,
   minAppVersion: '',
+  orgPrivateModelUrlsEnabled: true,
   ...overrides,
 })

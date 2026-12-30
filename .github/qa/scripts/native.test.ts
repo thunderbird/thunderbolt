@@ -713,14 +713,16 @@ fi
 exec /bin/sleep 30
 `,
   )
-  writeFileSync(join(bin, 'sleep'), `#!/bin/bash\necho x >> '${sleeps}'\n`)
+  // The timeout path counts 600 sleeps. A shell function avoids starting a process for each one.
+  const bashEnv = join(bin, 'sleep.bash')
+  writeFileSync(bashEnv, `sleep() { echo x >> '${sleeps}'; }\n`)
   writeFileSync(join(bin, 'date'), `#!/bin/bash\necho $((FAKE_NOW + $(cat '${sleeps}' 2> /dev/null | wc -l) / 5))\n`)
-  for (const tool of ['xcrun', 'sleep', 'date']) chmodSync(join(bin, tool), 0o755)
+  for (const tool of ['xcrun', 'date']) chmodSync(join(bin, tool), 0o755)
   const file = join(bin, 'webview.log')
   const lines = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n') : [])
   const run = (command: 'logs' | 'wait-logs', now = 1000) =>
     Bun.spawnSync(['bash', native, command, ...(command === 'logs' ? ['ios'] : []), 'UDID-1', file], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_NOW: String(now) },
+      env: { ...process.env, BASH_ENV: bashEnv, PATH: `${bin}:${process.env.PATH}`, FAKE_NOW: String(now) },
     })
   return { run, file, pids: () => lines(pids), sleeps: () => lines(sleeps).filter(Boolean).length }
 }

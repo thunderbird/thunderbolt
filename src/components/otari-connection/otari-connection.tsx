@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { getModelDisplayName } from '@/settings/models/model-display-name'
+import { OtariRegionSelect } from './otari-region-select'
 import { useOtariConnectionState } from './use-otari-connection-state'
 import type { OtariReturnContext } from '@/lib/otari-browser-auth'
 
@@ -149,7 +150,7 @@ export const OtariConnection = ({ onSaved, onboarding = false, onBack, onSkip, c
           </>
         ) : (
           <>
-            {state.isCustomUrl && (
+            {state.isCustomUrl ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor={`${id}-origin`}>
                   <Trans>Otari server URL</Trans>
@@ -165,6 +166,13 @@ export const OtariConnection = ({ onSaved, onboarding = false, onBack, onSkip, c
                   onChange={(event) => state.setOrigin(event.target.value)}
                 />
               </div>
+            ) : (
+              <OtariRegionSelect
+                id={`${id}-region`}
+                origin={state.origin}
+                disabled={state.busy}
+                onChange={state.setOrigin}
+              />
             )}
             <ProviderConnectionButton
               isConnected={false}

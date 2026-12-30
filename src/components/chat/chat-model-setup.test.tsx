@@ -8,6 +8,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
 import { SignInModalProvider } from '@/contexts'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { clearSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -74,4 +75,30 @@ it('offers only provider setup to a signed-in account', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
   expect(screen.getByRole('dialog', { name: 'Connect your AI' })).toHaveAccessibleDescription(/AI and search providers/)
   expect(screen.queryByText(/built-in models/)).toBeNull()
+})
+
+it('says the session ended, names the account and offers sign-in instead of the first-run pitch', () => {
+  markSessionEnded('ada@example.com')
+  try {
+    renderSetup()
+    expect(screen.getByRole('heading', { name: 'Your session ended' })).toBeVisible()
+    expect(screen.getByText(/You were signed in as ada@example.com/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Use my own provider' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Connect your AI' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Continue with email/ })).toBeNull()
+  } finally {
+    clearSessionEnded()
+  }
+})
+
+it('ignores a stale ended-session note once an account is signed in', () => {
+  markSessionEnded('ada@example.com')
+  try {
+    renderSetup(createMockAuthClient({ session: { user: { id: 'test', email: 'test@example.com' } } }))
+    expect(screen.getByRole('heading', { name: 'Connect your AI' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+  } finally {
+    clearSessionEnded()
+  }
 })

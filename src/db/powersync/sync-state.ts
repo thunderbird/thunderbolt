@@ -12,6 +12,7 @@
  * instance through the database registry in `../database`.
  */
 
+import { hasAccountKey } from '@/db/encryption'
 import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { withTimeout } from '@/lib/timeout'
 import type { PowerSyncDatabase, SyncStatus } from '@powersync/web'
@@ -50,6 +51,23 @@ export const reconnectSync = async (): Promise<void> => {
     }
   } catch (error) {
     console.warn('Failed to reconnect PowerSync:', error)
+  }
+}
+
+/**
+ * Connects sync if the user has it enabled; a no-op when it is off, already connected,
+ * or this device still holds no keyring (the connect itself refuses to open the stream
+ * then). Call it once keys may have just landed, e.g. after the init-time v1→v2 migration,
+ * since a keyless device skips the connect at boot and nothing else would retry it.
+ */
+export const resumeSync = async (): Promise<void> => {
+  try {
+    const database = getDatabaseInstance()
+    if ('connectToSync' in database) {
+      await (database as { connectToSync: () => Promise<void> }).connectToSync()
+    }
+  } catch (error) {
+    console.warn('Failed to resume PowerSync:', error)
   }
 }
 
@@ -112,5 +130,27 @@ export const setSyncEnabled = async (enabled: boolean): Promise<void> => {
     }
   } catch (error) {
     console.error('Failed to connect/disconnect from PowerSync:', error)
+  }
+}
+
+/**
+ * Called when the sync setup wizard is dismissed without finishing. A device that holds no Account
+ * Key cannot sync, so declining recovery turns the saved preference off; otherwise the switches
+ * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch.
+ * A device that still has its AK is left alone even without its wrapped DEKs, because it connects
+ * and restores them itself. A no-op when sync is already off or the device can sync, and when the
+ * key store cannot be read: that proves nothing about the keyring, and the connect already refuses
+ * a device whose keys it cannot read, so the saved preference is not worth discarding for it.
+ */
+export const declineSyncSetup = async (): Promise<void> => {
+  if (!isSyncEnabled()) {
+    return
+  }
+  const canSync = await hasAccountKey().catch((error) => {
+    console.warn('[sync] Could not read the key store while declining setup:', error)
+    return true
+  })
+  if (!canSync) {
+    await setSyncEnabled(false)
   }
 }

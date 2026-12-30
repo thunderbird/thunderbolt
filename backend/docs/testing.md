@@ -171,8 +171,11 @@ bun run test:backend:ws
 bun run test:backend:5x
 
 # Replay one of main's backend-tests runs: its command, plus the seed printed at the
-# end of its log. The same seed only gives the same order over the same files.
-cd backend && bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+# end of its log. The same seed only gives the same order over the same files, so it
+# needs CI's Postgres too: without TEST_POSTGRES_URL the Postgres suites skip and the
+# run holds different tests. The dev stack's Postgres works (port $POSTGRES_PORT, 5433).
+cd backend && TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
+  bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
 
 # A single file
 cd backend && bun test src/waitlist/routes.test.ts --timeout 5000
@@ -185,5 +188,5 @@ Never run a bare `bun test` from the repo root: it discovers every `*.test.*` fi
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the backend suite in its `backend-tests` job, differently from local in three ways:
 
 - **No meaningful per-test timeout** (`--timeout 3600000`; `--timeout 0` hangs async tests in Bun). The 10-minute step cap is the real ceiling, so a test only slow under CI/PGlite contention does not fail spuriously.
-- **Repeated runs catch flakes.** A pull request runs the suite once and re-runs the test files it changed 5x; a push to `main` runs the whole suite five times in parallel, one randomized run per runner. A test that passes once but not five times is a failing test.
+- **Repeated runs catch flakes.** A pull request runs the suite once and re-runs the test files it changed 5x; a push to `main`, other than a release's version bump, runs the whole suite five times in parallel, one randomized run per runner. A test that passes once but not five times is a failing test.
 - **`src/proxy/ws-e2e.test.ts`, `src/haystack/routes.test.ts` and `src/org/agent-ws.test.ts` are excluded from that run**, and run once in the `backend-checks` job under a retry wrapper (up to 5 attempts). All three wait on same-process WebSocket close/message events that Bun drops or delays under load. The systematic causes (shared PGlite, missing event waits, over-strict close codes) are fixed; the residual drop is irreducible, so one run with retries self-heals while five consecutive failures still red CI. Keep new WebSocket e2e tests in those files, or they inherit the 5x exposure.

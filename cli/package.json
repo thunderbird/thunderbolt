@@ -1,6 +1,6 @@
 {
   "name": "@thunderbolt/cli",
-  "version": "0.1.180",
+  "version": "0.1.182",
   "private": true,
   "type": "module",
   "license": "MPL-2.0",
@@ -28,7 +28,7 @@
     "@earendil-works/pi-tui": "0.82.1",
     "@number0/iroh": "1.2.0",
     "qrcode-terminal": "0.12.0",
-    "tinfoil": "1.2.1"
+    "tinfoil": "2.1.0"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

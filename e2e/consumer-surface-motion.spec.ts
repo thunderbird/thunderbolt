@@ -41,3 +41,32 @@ test('mobile menus use short transitions and restore keyboard focus after dismis
   await expect(composer).toHaveValue('Preserve this draft while navigating.')
   expect(errors).toEqual([])
 })
+
+test('a new-chat request with navigation open closes it and leaves focus on the composer', async ({ page }) => {
+  const errors = collectPageErrors(page)
+  await loginViaEmailCode(page)
+  const composer = page.locator('textarea')
+  const sidebarTrigger = page.locator('[data-slot="create-item-layout"] header').first().getByRole('button').first()
+  await sidebarTrigger.focus()
+  await page.keyboard.press('Enter')
+  const sidebar = page.locator('[data-slot="sidebar"][data-mobile="true"]')
+  await expect(sidebar).toHaveAttribute('data-open')
+
+  // The Android home-screen widget's deep link becomes a router navigation carrying
+  // `focusComposer` (`useCreateNewChat`), which can arrive with navigation still
+  // open. A browser cannot fire the deep link, so the spec pushes a history entry
+  // with that request, leaving the mounted composer in place to act on it.
+  await page.evaluate(() => {
+    const { idx = 0 } = (history.state ?? {}) as { idx?: number }
+    history.pushState({ usr: { focusComposer: true }, key: 'widget', idx: idx + 1 }, '', '/chats/new')
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+  })
+
+  await expect(sidebar).not.toHaveAttribute('data-open')
+  await expect(composer).toBeFocused()
+  // The drawer's focus return would otherwise move focus back to its trigger after it closes.
+  await page.waitForTimeout(500)
+  await expect(composer).toBeFocused()
+  await expect(composer).toBeEditable()
+  expect(errors).toEqual([])
+})

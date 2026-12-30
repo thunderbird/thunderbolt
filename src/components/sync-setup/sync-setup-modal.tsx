@@ -15,11 +15,13 @@ import { ApprovalWaitingStep } from './approval-waiting-step'
 import { RecoveryKeyEntryStep } from './recovery-key-entry-step'
 import { PasskeyEnrollStep } from './passkey-enroll-step'
 import { dispatchE2eeProvisioningSettled } from '@/hooks/use-e2ee-ready'
+import { declineSyncSetup } from '@/db/powersync/sync-state'
 import { usePasskeyAvailable } from '@/lib/passkey'
 import { GradientCircleCheck } from '@/components/ui/gradient-circle-check'
 import { IconCircle } from '@/components/onboarding/icon-circle'
 import { StepUpCodeDialog } from '@/components/step-up-code-dialog'
 import { useYieldToMigration } from '@/hooks/use-yield-to-migration'
+import { useYieldToStoredKeys } from '@/hooks/use-yield-to-stored-keys'
 import { Loader2, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useCallback, useRef } from 'react'
 import { StepIndicators } from '@/components/onboarding/step-indicators'
@@ -72,7 +74,7 @@ export const SyncSetupModal = ({
   const canDismiss =
     !!onRetrySession || (!preparing && !isRecoveryKeyStep && setup.step !== 'passkey-enroll' && !setup.isLoading)
   const { completeMigration } = setup
-  const yieldToMigration = useCallback(async () => {
+  const yieldToProvisionedKeys = useCallback(async () => {
     if (hasYieldedRef.current) {
       return
     }
@@ -91,7 +93,16 @@ export const SyncSetupModal = ({
   useYieldToMigration({
     open,
     isShowingOwnRecoveryKey: isRecoveryKeyStep,
-    onYield: yieldToMigration,
+    onYield: yieldToProvisionedKeys,
+  })
+
+  // Another tab's approval or recovery already provisioned this device. Held back while the entry
+  // checks still run, so the wizard cannot complete before they have said who is signed in, and
+  // while this wizard's own Continue is in flight: first-device setup stores the keys and announces
+  // them to every tab, this one included, before it has shown the recovery phrase.
+  useYieldToStoredKeys({
+    idle: open && setup.step === 'intro' && !preparing && !setup.isLoading,
+    onYield: yieldToProvisionedKeys,
   })
 
   const handleRevoked = () => {
@@ -118,6 +129,12 @@ export const SyncSetupModal = ({
     }
     dispatchE2eeProvisioningSettled()
     onOpenChange(false)
+    // A failed entry check or Continue is not the user's answer: they closed a wizard that never ran.
+    // Declining would leave sync off for good, because a later headless provisioning only resumes
+    // sync that is still on.
+    if (!setup.error) {
+      void declineSyncSetup()
+    }
   }
 
   useApprovalPolling({

@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { useChatStore } from '@/chats/chat-store'
 import { CreateItemProvider } from '@/components/create-item/context'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { ContentViewProvider } from '@/content-view/context'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import * as attachments from '@/lib/file-blob-storage'
@@ -54,13 +55,15 @@ const renderChat = (access: 'cloud session' | 'provider connection') => {
   const QueryWrapper = createTestProvider()
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter>
-      <CreateItemProvider>
-        <QueryWrapper>
-          <SignInModalProvider>
-            <ContentViewProvider>{children}</ContentViewProvider>
-          </SignInModalProvider>
-        </QueryWrapper>
-      </CreateItemProvider>
+      <SidebarProvider>
+        <CreateItemProvider>
+          <QueryWrapper>
+            <SignInModalProvider>
+              <ContentViewProvider>{children}</ContentViewProvider>
+            </SignInModalProvider>
+          </QueryWrapper>
+        </CreateItemProvider>
+      </SidebarProvider>
     </MemoryRouter>
   )
   return {

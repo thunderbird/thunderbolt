@@ -20,7 +20,14 @@ export const orgUrlMaxLength = 2048
 /** The secure schemes an org URL may use. `wss` is for agents, and only when the caller asks for it. */
 export type OrgUrlScheme = 'https' | 'wss'
 
-type OrgUrlOptions = { schemes?: readonly OrgUrlScheme[] }
+export type OrgUrlOptions = {
+  schemes?: readonly OrgUrlScheme[]
+  /**
+   * Also accept plain `http`, for a model server on the organization's own network. Where it may be dialled is
+   * the dialer's call (it refuses a public host over plain http), not this form check's.
+   */
+  allowPlainHttp?: boolean
+}
 
 /** Each secure scheme's plain counterpart, allowed only to loopback in development and tests. */
 const plainScheme: Record<OrgUrlScheme, string> = { https: 'http:', wss: 'ws:' }
@@ -40,7 +47,7 @@ export const isLocalDevelopmentUrl = (url: string): boolean => isLocalPlainUrl(n
 const invalidUrl = (message: string) => new APIError('BAD_REQUEST', { message, code: 'ORG_URL_INVALID' })
 
 /** The parsed URL, or a 400 `ORG_URL_INVALID` for anything an org resource may not point at. */
-const parseOrgUrl = (raw: string, { schemes = ['https'] }: OrgUrlOptions) => {
+const parseOrgUrl = (raw: string, { schemes = ['https'], allowPlainHttp = false }: OrgUrlOptions) => {
   const trimmed = raw.trim()
   if (trimmed.length > orgUrlMaxLength) {
     throw invalidUrl('The URL is too long')
@@ -55,8 +62,9 @@ const parseOrgUrl = (raw: string, { schemes = ['https'] }: OrgUrlOptions) => {
   }
   const isSecure = schemes.some((scheme) => url.protocol === `${scheme}:`)
   const isLocalPlain = schemes.some((scheme) => url.protocol === plainScheme[scheme]) && isLocalPlainUrl(url)
-  if (!isSecure && !isLocalPlain) {
-    throw invalidUrl(`The URL must use ${schemes.join(' or ')}`)
+  const isAllowedPlainHttp = allowPlainHttp && url.protocol === 'http:'
+  if (!isSecure && !isLocalPlain && !isAllowedPlainHttp) {
+    throw invalidUrl(`The URL must use ${allowPlainHttp ? [...schemes, 'http'].join(' or ') : schemes.join(' or ')}`)
   }
   return url
 }
@@ -74,9 +82,9 @@ const comparisonKey = (raw: string, options: OrgUrlOptions) => parseOrgUrl(raw, 
 
 /** Whether two URLs name the same endpoint. A URL that fails the rules matches nothing. */
 export const isSameOrgUrl = (a: string, b: string) => {
-  const schemes = ['https', 'wss'] as const
+  const options = { schemes: ['https', 'wss'], allowPlainHttp: true } as const
   try {
-    return comparisonKey(a, { schemes }) === comparisonKey(b, { schemes })
+    return comparisonKey(a, options) === comparisonKey(b, options)
   } catch {
     return false
   }

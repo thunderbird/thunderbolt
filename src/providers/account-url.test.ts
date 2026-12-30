@@ -26,7 +26,16 @@ it('distinguishes ChatGPT and OpenAI API accounts', () => {
 
 it('uses the connected Otari server dashboard, including local deployments', () => {
   expect(getProviderAccountUrl({ provider: 'otari', authMethod: 'oauth', url: 'http://localhost:8099/api/v1' })).toBe(
-    'http://localhost:8099',
+    'http://localhost:8099/',
   )
-  expect(getProviderAccountUrl({ provider: 'otari', authMethod: 'oauth', url: null })).toBe('https://otari.ai')
+  expect(getProviderAccountUrl({ provider: 'otari', authMethod: 'oauth', url: null })).toBe(
+    'https://otari.ai/dashboard/',
+  )
 })
+
+it.each(['https://api.otari.ai/api/v1', 'https://eu.api.otari.ai/api/v1'])(
+  'opens the shared otari.ai dashboard for a %s connection',
+  (url) => {
+    expect(getProviderAccountUrl({ provider: 'otari', authMethod: 'oauth', url })).toBe('https://otari.ai/dashboard/')
+  },
+)

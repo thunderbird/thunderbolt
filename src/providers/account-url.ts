@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { defaultOtariOrigin } from '@/lib/otari-auth'
+import { getOtariAuthorizationOrigin, getOtariEndpoints } from '@/lib/otari-auth'
 import type { ProviderConnection } from './types'
 
 const accountUrls = {
@@ -20,7 +20,7 @@ export const getProviderAccountUrl = (connection: Pick<ProviderConnection, 'prov
     return null
   }
   if (connection.provider === 'otari') {
-    return connection.url ? new URL(connection.url).origin : defaultOtariOrigin
+    return getOtariEndpoints(getOtariAuthorizationOrigin(connection.url)).dashboard
   }
   if (connection.provider === 'openai') {
     return connection.authMethod === 'oauth' ? 'https://chatgpt.com/' : 'https://platform.openai.com/'

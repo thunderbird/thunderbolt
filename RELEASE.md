@@ -147,7 +147,7 @@ gh workflow run release.yml -f version=1.2.3    # Explicit version for a minor/m
    - Updates the version files and regenerates `CHANGELOG.md` via `scripts/create-release.ts`
    - Commits changes and creates unified tag `v1.2.3`
    - Pushes to remote
-   - Creates the GitHub release as a **draft prerelease** with the changelog and a "may be unstable" warning
+   - Creates the GitHub release as a **draft prerelease** with the changelog
 
 2. **Platform Builds** (runs in parallel):
    - **Desktop**: Builds all platforms (Linux, macOS, Windows)
@@ -241,7 +241,7 @@ The `release.yml` workflow handles the entire release process. Before anything e
 2. Commits with a message like "chore: bump version to 1.2.3 for release"
 3. Creates tag `v1.2.3`
 4. Pushes commit and tag to remote
-5. Creates a draft prerelease on GitHub with the changelog and a "may be unstable" warning
+5. Creates a draft prerelease on GitHub with the changelog
 
 ### Platform Builds
 
@@ -402,7 +402,7 @@ The `open_findings` job ("Open red-team findings") failed, so no version bump, t
 
    ```bash
    git checkout v1.2.3
-   { echo '**Warning:** This is an automated build and may be unstable. Use at your own risk.'; echo; git-cliff --current --strip header; } > changelog.txt
+   git-cliff --current --strip header > changelog.txt
    gh release create v1.2.3 --verify-tag --draft --prerelease --title "Release v1.2.3" --notes-file changelog.txt
    ```
 

@@ -11,7 +11,6 @@ import {
   isTinfoilAttestationFailure,
   tinfoilAttestationTimeoutMs,
 } from '@/ai/tinfoil-client'
-import { getUserCacheSecret } from '@/lib/auth-token'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { createAttestationStore } from '@/attestation/store'
 import {
@@ -27,7 +26,6 @@ const lifecycle = createTinfoilClientLifecycle({
     return AttestedTinfoilClient.create(
       {
         enclave: { host: 'websearch.tinfoil.sh', repo: 'tinfoilsh/confidential-websearch' },
-        userCacheSecret: getUserCacheSecret(),
         fetch: createSearchNetworkFetch(
           isTauri() ? nativeSearchClient : createBrowserSearchClient(window.location.origin),
         ),

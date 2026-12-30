@@ -133,6 +133,7 @@ export type PiModelDescriptor =
       readonly fetch: AgentFetch
       readonly reasoning: boolean
       readonly contextWindow?: number
+      readonly maxTokens?: number
       readonly supportsImages: boolean
     }
 

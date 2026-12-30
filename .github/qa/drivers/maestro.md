@@ -90,48 +90,43 @@ missing.
       commands:
         - tapOn: I agree to the Privacy Policy.*
         - tapOn: Continue
-        - extendedWaitUntil:
-            visible: Choose your setup
-            timeout: 120000
   - runFlow:
       when:
         visible: Connect your AI
       commands:
-        - tapOn: Toggle Sidebar
-        - tapOn: Sign in
+        # The button label can include the Waitlist badge.
+        - tapOn: Continue with email.*
+  # Android can append the field description to its label.
   - extendedWaitUntil:
-      visible: Cloud \(Waitlist\)
+      visible: Email.*
       timeout: 120000
-  - tapOn: Cloud \(Waitlist\)
-  # The app stops waiting for the server after 5 s and shows "Couldn't reach Thunderbolt Cloud" with Continue to try
-  # again. A slow first request can hit that, so Continue is tapped again only while the waitlist form is missing.
-  - retry:
-      maxRetries: 3
-      commands:
-        - runFlow:
-            when:
-              notVisible: Want early access?
-            commands:
-              - tapOn: Continue
-        - extendedWaitUntil:
-            visible: Want early access?
-            timeout: 30000
   - waitForAnimationToEnd
-  # The simulator can drop a focus tap, and inputText types anyway; eraseText stops a partial try doubling up.
+  # Clear any partial address before retrying a missed tap.
   - retry:
       maxRetries: 2
       commands:
         - tapOn:
-            text: Email
+            text: Email.*
             retryTapIfNoChange: true
         - eraseText
         - inputText: ${EMAIL}
         - assertVisible: ${EMAIL}
-  # Enter submits the email. The open keyboard can cover Continue, and a tap there lands on the keyboard.
+  # The keyboard can cover Continue.
   - pressKey: Enter
-  - extendedWaitUntil:
-      visible: Check your email
-      timeout: 120000
+  # Tap the connection error to dismiss the keyboard before retrying Continue.
+  - retry:
+      maxRetries: 2
+      commands:
+        - runFlow:
+            when:
+              visible: Couldn't connect.*
+            commands:
+              - tapOn: Couldn't connect.*
+              - waitForAnimationToEnd
+              - tapOn: Continue
+        - extendedWaitUntil:
+            visible: Check your email
+            timeout: 40000
   - inputText: '12345678'
   - extendedWaitUntil:
       visible: Set up sync|Connect Google
@@ -141,8 +136,6 @@ missing.
         visible: Set up sync
       commands:
         - tapOn: Close
-        - tapOn:
-            point: 95%,50%
   ```
 
   Then wait for the first screen after sign-in, which depends on your session's build:
@@ -151,7 +144,7 @@ missing.
 
   Never wait for the chat's greeting ("Good evening" and the like): it changes with the hour.
 
-  On a fresh install the c1 build accepts privacy before choosing Cloud and reaches Connect Google after sign-in.
+  With onboarding enabled, accept the privacy policy and sign in with email to reach Connect Google.
   When your flow next waits for a text that screen does not show, or ends there for a layout finding about an
   element it does not show, the replay skips Connect Google for it. For a finding on privacy or local setup,
   keep the flow on that screen instead of using the sign-in block.

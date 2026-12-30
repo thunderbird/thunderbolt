@@ -19,36 +19,48 @@ permissions:
 
 jobs:
   scan:
-    name: Scan ${{ matrix.image }} (${{ matrix.arch }})
+    name: Scan images
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [frontend, backend, postgres, keycloak, powersync, marketing]
-        # images-publish.yml builds both; arm64 ships its own native binaries (sharp, esbuild, gosu).
-        arch: [amd64, arm64]
     steps:
       # Trivy runs from an image pinned by digest, not trivy-action, so a moved tag can't change
       # what executes here (the same reasoning as the Semgrep container in security.yml).
       # --ignore-unfixed keeps the report to what a bump can fix; distro CVEs without a patch
       # would otherwise bury those. Trivy only reads the layers, so an arm64 image scans fine on an
       # amd64 runner.
+      # One job, not a matrix: the vulnerability databases download once and stay in the volume.
       - name: Scan
         env:
-          IMAGE: ghcr.io/${{ github.repository }}/thunderbolt-${{ matrix.image }}:latest
+          IMAGE_PREFIX: ghcr.io/${{ github.repository }}/thunderbolt
         run: |
-          docker run --rm -v "$PWD:/out" \
-            aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c \
-            image --platform linux/${{ matrix.arch }} --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-            --format sarif --output /out/trivy.sarif "$IMAGE"
+          mkdir reports
+          failed=0
+          for image in frontend backend postgres keycloak powersync marketing; do
+            # images-publish.yml builds both; arm64 ships its own native binaries (sharp, esbuild, gosu).
+            for arch in amd64 arm64; do
+              # amd64 keeps the original category so its existing alerts stay tracked.
+              category="image-$image"
+              if [ "$arch" = arm64 ]; then category+=-arm64; fi
+              # The category goes in the report because the upload's own input applies to all of them.
+              docker run --rm -v "$PWD:/out" -v trivy-cache:/root/.cache \
+                aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c \
+                image --platform "linux/$arch" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                --format sarif --output "/out/$category.sarif" "$IMAGE_PREFIX-$image:latest" &&
+                jq --arg id "$category/" '.runs[].automationDetails.id = $id' "$category.sarif" > "reports/$category.sarif" || {
+                echo "::error::Scanning $image ($arch) failed."
+                rm -f "reports/$category.sarif"
+                failed=1
+              }
+            done
+          done
+          exit $failed
 
+      # Also after a failed scan, so one image never hides the others' findings.
       - name: Upload to code scanning
+        if: ${{ !cancelled() }}
         uses: github/codeql-action/upload-sarif@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
         with:
-          sarif_file: trivy.sarif
-          # amd64 keeps the original category so its existing alerts stay tracked.
-          category: image-${{ matrix.image }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
+          sarif_file: reports

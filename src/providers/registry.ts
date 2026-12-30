@@ -21,7 +21,7 @@ const isProviderType = (id: string): id is ProviderType => (providerTypes as rea
 const memberDefinition = (id: ProviderType): ProviderDefinition => ({
   id,
   ...providerCatalog[id],
-  ...(id === 'otari' && { defaultUrl: getOtariEndpoints(defaultOtariOrigin).inference }),
+  ...(id === 'otari' && { defaultUrl: getOtariEndpoints(defaultOtariOrigin).api }),
 })
 
 /** The member's providers, in the picker's order. */

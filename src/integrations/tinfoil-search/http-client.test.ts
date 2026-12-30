@@ -4,7 +4,7 @@
 
 import { afterEach, expect, it, mock, spyOn } from 'bun:test'
 import { EnclaveHTTPClient } from 'tinfoil'
-import { testTinfoilVerification, testTinfoilVerifier } from '@/test-utils/tinfoil'
+import { stubTinfoilVerifier, testTinfoilVerification } from '@/test-utils/tinfoil'
 import {
   Identity,
   PROTOCOL,
@@ -38,7 +38,8 @@ const prepareClient = async (httpClient: HttpClient) => {
     bytesToHex(new Uint8Array(await suite.SerializePublicKey(publicKey))),
   )
   const hpkePublicKey = await identity.getPublicKeyHex()
-  const verify = mock(async () => testTinfoilVerification(hpkePublicKey))
+  const verify = mock(async () => testTinfoilVerification({ hpkePublicKey }))
+  stubTinfoilVerifier(verify)
   const attestation = spyOn(globalThis, 'fetch').mockImplementation(
     Object.assign(
       async () =>
@@ -49,12 +50,15 @@ const prepareClient = async (httpClient: HttpClient) => {
       { preconnect: globalThis.fetch.preconnect },
     ),
   )
-  const secure = await EnclaveHTTPClient.create('websearch.tinfoil.sh', 'tinfoilsh/confidential-websearch', {
-    transportMode: 'ehbp',
-    userCacheSecret: 'test-secret',
-    verifier: testTinfoilVerifier(verify),
-    fetch: createSearchNetworkFetch(httpClient),
-  })
+  const secure = await EnclaveHTTPClient.create(
+    'websearch.tinfoil.sh',
+    {
+      kind: 'eitherPin',
+      repo: 'tinfoilsh/confidential-websearch',
+      project: 'tinfoilsh/confidential-websearch',
+    },
+    { transport: { kind: 'ehbp', fetch: createSearchNetworkFetch(httpClient) } },
+  )
   return { secure, privateKey, verify, attestation }
 }
 
@@ -114,7 +118,7 @@ it('lets the SDK reject plaintext success and preserve authentication failures',
   const send = mock(async () => Response.json({ results: ['untrusted'] }))
   const { secure } = await prepareClient(createClient({ fetch: send }))
   await expect(secure.fetch('https://websearch.tinfoil.sh/mcp', { method: 'POST', body: '{}' })).rejects.toMatchObject({
-    name: 'NetworkError',
+    name: 'AttestationError',
   })
   send.mockImplementation(async () => new Response('Unauthorized', { status: 401 }))
   expect((await secure.fetch('https://websearch.tinfoil.sh/mcp', { method: 'POST', body: '{}' })).status).toBe(401)

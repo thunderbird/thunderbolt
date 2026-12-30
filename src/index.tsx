@@ -54,9 +54,11 @@ const bootLocale = getActiveLocale()
 document.documentElement.lang = bootLocale
 void activateLocale(bootLocale)
 
+// index.html already sent a desktop relay callback on to the loopback listener.
+const relaying = document.documentElement.dataset.oauthRelay === 'true'
 // After an update+relaunch, the WebView may restore a stale route (e.g. /sign-in
 // verify screen). Detect this and force a clean start at root.
-const redirecting = handlePostUpdateRedirect()
+const redirecting = relaying || handlePostUpdateRedirect()
 
 if (!redirecting) {
   initializeLinkInterception()

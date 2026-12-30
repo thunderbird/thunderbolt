@@ -49,6 +49,16 @@ type Label = { id: string; name: string; team: { id: string } | null }
 /** A JSON value, as sent in GraphQL variables. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
+/** Let callers check the HTTP status without parsing the error message. */
+export class HttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+
 /**
  * Report only trusted API context, never response content or network error text. A caller that passes `errorDetail`
  * gets the failed response's body in the error, as text it must clean itself.
@@ -65,7 +75,7 @@ const requestJson = async <T>(
   })
   if (!response.ok) {
     const detail = errorDetail ? `: ${errorDetail(await response.text())}` : ''
-    throw new Error(`${context} HTTP ${response.status}${detail}`)
+    throw new HttpError(`${context} HTTP ${response.status}${detail}`, response.status)
   }
   const body = (await response.json().catch(() => {
     throw new Error(`${context} HTTP ${response.status} invalid JSON`)
@@ -114,9 +124,19 @@ export const linear = async <T>(
   return result.data
 }
 
+/** Lists the jobs, and their steps, that ended with one of `conclusions`. */
+const listJobs = (jobs: Job[], conclusions: string[]): string[] => {
+  const matches = ({ conclusion }: { conclusion: string | null }) =>
+    conclusion !== null && conclusions.includes(conclusion)
+  return jobs.filter(matches).map((job) => {
+    const steps = (job.steps ?? []).filter(matches).map((step) => `\n  - ${step.name}`)
+    return `- ${job.name}: ${job.html_url}${steps.join('')}`
+  })
+}
+
 /** Collect failed jobs and steps from the exact run attempt. */
 const failedJobs = async (fetchFn: typeof fetch, input: NotificationInput): Promise<string> => {
-  const lines: string[] = []
+  const jobs: Job[] = []
   for (let page = 1; ; page++) {
     const { body: response } = await requestJson<{ jobs: Job[] }>('GitHub', 'list jobs', () =>
       fetchFn(
@@ -124,15 +144,14 @@ const failedJobs = async (fetchFn: typeof fetch, input: NotificationInput): Prom
         { headers: { Authorization: `Bearer ${input.githubToken}`, Accept: 'application/vnd.github+json' } },
       ),
     )
-    for (const job of response.jobs) {
-      if (job.conclusion !== 'failure' && job.conclusion !== 'timed_out') {continue}
-      const steps = job.steps?.filter((step) => step.conclusion === 'failure' || step.conclusion === 'timed_out') ?? []
-      lines.push(
-        `- ${job.name}: ${job.html_url}${steps.length ? `\n${steps.map((step) => `  - ${step.name}`).join('\n')}` : ''}`,
-      )
+    jobs.push(...response.jobs)
+    if (response.jobs.length < 100) {
+      break
     }
-    if (response.jobs.length < 100) {return lines.join('\n') || '- No failed jobs reported by GitHub.'}
   }
+  // GitHub reports a job that ran past its `timeout-minutes` as cancelled.
+  const lines = listJobs(jobs, ['failure', 'timed_out', 'cancelled'])
+  return lines.join('\n') || '- No failed jobs reported by GitHub.'
 }
 
 /** Send a plain-text incident alert through Resend. */

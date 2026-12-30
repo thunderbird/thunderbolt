@@ -523,6 +523,10 @@ export const isLocalDataOwnedBy = (userId: string | undefined): boolean =>
   status === 'ready' &&
   readState()?.slots[openedSlot]?.owner === userId
 
+/** Whether the open slot belongs to an anonymous account. It outlasts the cached session, which an expired session loses. */
+export const isOpenLocalDataAnonymous = (): boolean =>
+  openedSlot !== undefined && readState()?.slots[openedSlot]?.anonymous === true
+
 /** The session resolved to nobody: the signed-out app may use the open slot. */
 export const releaseSignedOutLocalData = (): void => {
   if (status === 'unbound') {

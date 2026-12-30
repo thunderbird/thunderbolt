@@ -3,11 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'path'
 
 type Step = {
+  if?: string
   uses?: string
   run?: string
   with?: { ref?: string; tag_name?: string; files?: string }
@@ -109,7 +110,7 @@ it('preview marketing builds never send contact inquiries to the AI backend', ()
     readFileSync(join(import.meta.dir, '../.github/workflows/images-publish.yml'), 'utf8'),
   ) as { jobs: { publish: { steps: { name?: string; with: Record<string, string> }[] } } }
   expect(preview.jobs.publish.with.vite_backend_url).toBe(
-    'https://api-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io/v1',
+    'https://api-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io/v1',
   )
   const marketing = images.jobs.publish.steps.find(
     (step: { name?: string }) => step.name === 'Build and push marketing',
@@ -193,4 +194,52 @@ it.each([
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+it('scans all twelve images in one job, and one failed scan neither hides the others nor passes', () => {
+  const { steps } = loadWorkflow('image-scan.yml').jobs.scan
+  const directory = mkdtempSync(join(tmpdir(), 'image-scan-'))
+  try {
+    // Writes the report that `--output /out/<file>` names, and breaks halfway through the arm64 backend.
+    const docker = join(directory, 'docker')
+    writeFileSync(
+      docker,
+      `#!/bin/bash
+report=$(sed -E 's|.*--output /out/([^ ]+).*|\\1|' <<< "$*")
+if [[ "$*" == *linux/arm64*-backend:latest ]]; then printf '{"runs":' > "$report"; exit 1; fi
+printf '{"runs":[{"image":"%s"}]}' "\${@: -1}" > "$report"
+`,
+    )
+    chmodSync(docker, 0o755)
+    const script = steps!.find((step) => step.run?.includes('aquasec/trivy@sha256:'))!.run!
+    const result = Bun.spawnSync(['bash', '-e', '-c', script], {
+      cwd: directory,
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, IMAGE_PREFIX: 'ghcr.io/acme/repo/thunderbolt' },
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout.toString()).toContain('::error::Scanning backend (arm64) failed.')
+
+    const reports = readdirSync(join(directory, 'reports')).map((file) =>
+      JSON.parse(readFileSync(join(directory, 'reports', file), 'utf8')),
+    )
+    const categories = ['frontend', 'backend', 'postgres', 'keycloak', 'powersync', 'marketing'].flatMap((image) =>
+      ['', '-arm64'].map((arch) => ({
+        image: `ghcr.io/acme/repo/thunderbolt-${image}:latest`,
+        automationDetails: { id: `image-${image}${arch}/` },
+      })),
+    )
+    expect(reports.flatMap(({ runs }) => runs)).toEqual(
+      expect.arrayContaining(
+        categories.filter(({ automationDetails }) => automationDetails.id !== 'image-backend-arm64/'),
+      ),
+    )
+    expect(reports).toHaveLength(11)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+
+  const upload = steps!.find((step) => step.uses?.startsWith('github/codeql-action/upload-sarif@'))
+  expect(upload?.if).toBe('${{ !cancelled() }}')
+  // A category input would be ignored here: each report already carries its own.
+  expect(upload?.with).toEqual({ sarif_file: 'reports' })
 })

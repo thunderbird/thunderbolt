@@ -10,6 +10,7 @@ import {
   createSkill,
   getAllSkills,
   getPinnedSkills,
+  nextPinOrder,
   reorderPins,
   setSkillEnabled,
   setSkillPinned,
@@ -108,7 +109,8 @@ export const usePinnedSkills = () => {
     queryKey: [...skillsQueryKey, 'pinned'],
     query: toCompilableQuery(getPinnedSkills(db)),
   })
-  const pinnedSkills = pinned as Skill[]
+  // A built-in this build does not ship stays out of the chips; the row itself is left as it is.
+  const pinnedSkills = useMemo(() => selectListedSkillRows(pinned as Skill[], true) as Skill[], [pinned])
 
   const pinnedSet = useMemo(() => new Set(pinnedSkills.map((s) => s.id)), [pinnedSkills])
 
@@ -122,7 +124,7 @@ export const usePinnedSkills = () => {
   })
 
   /**
-   * Toggle pin state. Pins land at the next available position (current count).
+   * Toggle pin state. A new pin lands after every stored pin, hidden built-ins included (see `nextPinOrder`).
    * Throws `PinLimitExceededError` if the cap is reached — callers should
    * surface this inline on the trigger control.
    */
@@ -130,7 +132,7 @@ export const usePinnedSkills = () => {
     if (pinnedSet.has(id)) {
       await pin.mutateAsync({ id, order: null })
     } else {
-      await pin.mutateAsync({ id, order: pinnedSkills.length })
+      await pin.mutateAsync({ id, order: nextPinOrder(pinned as Skill[]) })
     }
   }
 

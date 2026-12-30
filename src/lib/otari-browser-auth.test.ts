@@ -64,7 +64,8 @@ const setup = () => {
     },
   }
 }
-const callback = (query = `code=one-use&state=${nonce}`) => new URL(`https://app.test/oauth/otari?${query}`)
+const callback = (query = `code=one-use&state=${nonce}&iss=https://api.otari.ai`) =>
+  new URL(`https://app.test/oauth/otari?${query}`)
 afterEach(() => {
   clearOtariBrowserReturn(nonce)
   localStorage.removeItem(key)
@@ -73,12 +74,36 @@ afterEach(() => {
 })
 
 describe('Otari same-tab authorization', () => {
-  test.each(['https://wrong.example', '', 'https://otari.ai&iss=https://otari.ai'])(
-    'rejects an unexpected authorization issuer: %s',
-    async (issuer) => {
+  test.each([
+    'https://wrong.example',
+    '',
+    'https://otari.ai',
+    'https://eu.api.otari.ai',
+    'https://api.otari.ai&iss=https://api.otari.ai',
+  ])('rejects an unexpected authorization issuer: %s', async (issuer) => {
+    const { deps, exchange } = setup()
+    await startOtariBrowserConnection('https://otari.ai', 'connections', new AbortController().signal, attempt, deps)
+    const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}&iss=${issuer}`), deps)!
+    await expect(result.complete()).rejects.toThrow('Otari authorization failed')
+    expect(exchange).not.toHaveBeenCalled()
+  })
+  test.each([
+    ['https://otari.ai', 'https://api.otari.ai'],
+    ['https://eu.api.otari.ai', 'https://eu.api.otari.ai'],
+  ])('accepts the %s region issuer and its own authorization host', async (origin, issuer) => {
+    const { deps, exchange, navigate } = setup()
+    await startOtariBrowserConnection(origin, 'connections', new AbortController().signal, attempt, deps)
+    expect(new URL(navigate.mock.calls[0][0]).origin).toBe(issuer)
+    const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}&iss=${issuer}`), deps)!
+    expect(await result.complete()).toBe('delegated-key')
+    expect(exchange.mock.calls[0][0]).toBe(origin)
+  })
+  test.each(['https://otari.ai', 'https://eu.api.otari.ai'])(
+    'rejects a %s callback that omits the issuer',
+    async (origin) => {
       const { deps, exchange } = setup()
-      await startOtariBrowserConnection('https://otari.ai', 'connections', new AbortController().signal, attempt, deps)
-      const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}&iss=${issuer}`), deps)!
+      await startOtariBrowserConnection(origin, 'connections', new AbortController().signal, attempt, deps)
+      const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}`), deps)!
       await expect(result.complete()).rejects.toThrow('Otari authorization failed')
       expect(exchange).not.toHaveBeenCalled()
     },
@@ -116,7 +141,7 @@ describe('Otari same-tab authorization', () => {
       attempt,
       page,
     )
-    const returned = captureOtariBrowserReturn(callback(), page)!
+    const returned = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}`), page)!
     expect(returned.context).toBe('connections')
     expect(returned.returnTo).toBe('/settings/connections')
     expect(await returned.complete()).toBe('delegated-key')
@@ -138,7 +163,7 @@ describe('Otari same-tab authorization', () => {
     expect(params.get('redirect_uri')).toBe('https://app.test/oauth/otari')
     expect(params.get('state')).toBe(nonce)
     expect(url.href).not.toContain(verifier)
-    const result = captureOtariBrowserReturn(callback(), deps)!
+    const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}`), deps)!
     expect(result.returnTo).toBe('/chats/new')
     expect(result.origin).toBe('http://localhost:8099')
     expect(result.context).toBe('onboarding')
@@ -248,18 +273,19 @@ describe('Otari same-tab authorization', () => {
     },
   )
 
-  test.each([`state=${nonce}`, `code=%20&state=${nonce}`, `code=one&code=two&state=${nonce}`])(
-    'rejects malformed success responses: %s',
-    async (query) => {
-      const { deps, storage, exchange } = setup()
-      await startOtariBrowserConnection('https://otari.ai', 'models', new AbortController().signal, attempt, deps)
-      const result = captureOtariBrowserReturn(callback(query), deps)!
-      await expect(result.complete()).rejects.toThrow('Otari authorization failed')
-      expect(english._(result.error!)).toContain('invalid response')
-      expect(storage.length).toBe(0)
-      expect(exchange).not.toHaveBeenCalled()
-    },
-  )
+  test.each([
+    `state=${nonce}&iss=https://api.otari.ai`,
+    `code=%20&state=${nonce}&iss=https://api.otari.ai`,
+    `code=one&code=two&state=${nonce}&iss=https://api.otari.ai`,
+  ])('rejects malformed success responses: %s', async (query) => {
+    const { deps, storage, exchange } = setup()
+    await startOtariBrowserConnection('https://otari.ai', 'models', new AbortController().signal, attempt, deps)
+    const result = captureOtariBrowserReturn(callback(query), deps)!
+    await expect(result.complete()).rejects.toThrow('Otari authorization failed')
+    expect(english._(result.error!)).toContain('invalid response')
+    expect(storage.length).toBe(0)
+    expect(exchange).not.toHaveBeenCalled()
+  })
 
   test.each([-1, 600_001])('rejects a request age outside its lifetime: %s', async (age) => {
     const { deps, exchange } = setup()
@@ -512,7 +538,7 @@ describe('Otari native mobile authorization', () => {
     expect(harness.storage.length).toBe(1)
     expect(getOtariBrowserDraft('models', harness.deps)).toBeNull()
     const returned = captureOtariBrowserReturn(
-      new URL(`${mobileOAuthRedirectUri}?code=one-use&state=${nonce}`),
+      new URL(`${mobileOAuthRedirectUri}?code=one-use&state=${nonce}&iss=https://api.otari.ai`),
       harness.deps,
     )!
     expect(returned.returnTo).toBe('/settings/models')
@@ -533,7 +559,9 @@ describe('Otari native mobile authorization', () => {
     await harness.pending
     // A restarted process has only durable storage, not the original owner or promise.
     localStorage.setItem(key, persisted)
-    const returned = captureOtariMobileReturn(new URL(`${mobileOAuthRedirectUri}?code=one-use&state=${nonce}`))!
+    const returned = captureOtariMobileReturn(
+      new URL(`${mobileOAuthRedirectUri}?code=one-use&state=${nonce}&iss=https://api.otari.ai`),
+    )!
     expect(returned).toMatchObject({ id: nonce, context: 'models', attempt, returnTo: '/settings/models', error: null })
     expect(localStorage.getItem(key)).toBeNull()
     returned.cancel()

@@ -226,6 +226,7 @@ type Snapshot = { url: string | null; capabilities: OrgAgentCapabilities; probed
 const pipelineCapabilities = (pipeline: OrgHaystackEndpoint) =>
   toOrgAgentCapabilities(haystackInitializeResponse(pipeline.files), {})
 
+/** A pipeline's snapshot, built without a probe: it has no URL to dial, and its capabilities come from the adapter. */
 const pipelineSnapshot = (pipeline: OrgHaystackEndpoint): Snapshot => ({
   url: null,
   capabilities: pipelineCapabilities(pipeline),

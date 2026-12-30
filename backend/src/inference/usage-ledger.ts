@@ -93,6 +93,10 @@ const postgresBigintMax = 9_223_372_036_854_775_807n
 export class InferenceTokenCountOutOfRangeError extends Error {}
 export class InferenceCostOverflowError extends Error {}
 
+/**
+ * The per-token rates for a provider and model, or null when no price row exists. The cache-read rate is left out
+ * when the row has none, so cache reads bill as `cacheReadCost` decides.
+ */
 const loadPriceRates = async (database: InferenceDatabase, identity: LedgerIdentity): Promise<PriceRates | null> => {
   const [price] = await database
     .select({

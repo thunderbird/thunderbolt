@@ -18,6 +18,7 @@ type Action =
   | { type: 'mode'; mode: Draft['mode'] }
   | { type: 'text'; text: string }
 
+/** Opening starts from the target's own limit, or from inheriting when it has none. */
 const reducer = (draft: Draft, action: Action): Draft => {
   switch (action.type) {
     case 'open':

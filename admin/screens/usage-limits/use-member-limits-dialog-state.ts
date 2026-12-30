@@ -31,6 +31,7 @@ type Action =
   | { type: 'mode'; mode: Draft['mode'] }
   | { type: 'text'; text: string }
 
+/** Applies one field change to the dialog's draft. */
 const reducer = (draft: Draft, action: Action): Draft => {
   switch (action.type) {
     case 'search':
@@ -44,6 +45,7 @@ const reducer = (draft: Draft, action: Action): Draft => {
   }
 }
 
+/** A member search result as a picked chip: named by display name, with the email as detail when there is one. */
 const toPicked = (member: AdminMember): PickedMember => ({
   userId: member.userId,
   label: member.name || member.email,

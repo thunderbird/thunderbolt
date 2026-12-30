@@ -126,6 +126,7 @@ type OrgAgentSocketState = {
 /** Stashed on `ws.data`, the upgrade context, so the key is prefixed to stay clear of its fields. */
 type OrgAgentSocketData = { __orgAgent?: OrgAgentSocketState }
 
+/** The socket's upgrade context, read as the org agent's stash. */
 const socketData = (ws: { data: unknown }): OrgAgentSocketData => ws.data as OrgAgentSocketData
 
 /** Stop taking frames, drop the queued ones, and drop the agent's socket, open or still connecting. */
@@ -139,6 +140,7 @@ const stopAccepting = (state: OrgAgentSocketState) => {
   }
 }
 
+/** Tears down the agent side first, then closes the member's socket with `code` and `reason`. */
 const refuse = (
   ws: { close: (code?: number, reason?: string) => void },
   state: OrgAgentSocketState,

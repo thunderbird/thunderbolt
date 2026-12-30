@@ -60,6 +60,7 @@ const trimmedHaystack = (haystack: OrgHaystackEndpoint): OrgHaystackEndpoint => 
   pipelineId: haystack.pipelineId.trim(),
 })
 
+/** Whether the draft pipeline matches the opened one. Only the draft is trimmed: the opened one came back from the server trimmed. */
 const sameHaystack = (draft: OrgHaystackEndpoint, opened: OrgHaystackEndpoint) => {
   const trimmed = trimmedHaystack(draft)
   return (

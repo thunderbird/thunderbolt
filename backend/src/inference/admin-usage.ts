@@ -65,6 +65,7 @@ export type UsageEventView = {
   costNanoUsd: string
 }
 
+/** Join condition: the usage row's user is a member of the current organization. */
 const isOrgMember = () =>
   and(eq(orgMembership.userId, inferenceUsage.userId), eq(orgMembership.orgId, getCurrentOrganizationId()))
 
@@ -126,6 +127,7 @@ const reportDays = ({ from, to }: UsageFilter, now: string) => {
   return days
 }
 
+/** Total cost of the grouped rows as exact `numeric` text, 0 when there are none. */
 const sumCost = () => sql<string>`coalesce(sum(${inferenceUsage.costNanoUsd}), 0)::text`
 
 /** Turns, tokens and cost of the rows a query groups. Postgres sums the cost as `numeric`, so the text is exact. */
@@ -210,6 +212,7 @@ export type UsageReportView = {
   sources: UsageSourceSummary[]
 }
 
+/** Sort comparator, highest cost first. Compares as `BigInt` so large nano-USD totals keep their order. */
 const byCostDesc = (a: { costNanoUsd: string }, b: { costNanoUsd: string }) => {
   const diff = BigInt(b.costNanoUsd) - BigInt(a.costNanoUsd)
   return diff > 0n ? 1 : diff < 0n ? -1 : 0

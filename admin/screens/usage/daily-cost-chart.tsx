@@ -59,7 +59,7 @@ const minVisibleBarHeight = '2px'
 const dateTicks = (days: UsageReport['days']) =>
   days.length === 0 ? [] : [...new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])].map((i) => days[i])
 
-// Bar heights are proportions, so a float is precise enough; money itself stays a string.
+/** `part` as a fraction of `whole`, or 0 when there is no whole. A float is precise enough for a bar; money stays a string. */
 const share = (part: string, whole: number | bigint) => (whole > 0 ? Number(part) / Number(whole) : 0)
 
 /** A share as a CSS height. Fixed decimals, because a tiny share would print as "1e-10%", which CSS rejects. */

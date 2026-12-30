@@ -28,6 +28,7 @@ const editLink = ({ target }: UsageLimitView) =>
     ? adminItemLink(adminPaths.members, target.userId)
     : adminItemLink(adminPaths.groups, target.groupId)
 
+/** A React key for a limit, unique across member and group targets. */
 const limitKey = ({ target }: UsageLimitView) =>
   target.kind === 'member' ? `member:${target.userId}` : `group:${target.groupId}`
 

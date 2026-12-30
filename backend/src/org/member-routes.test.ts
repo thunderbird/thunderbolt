@@ -291,6 +291,32 @@ describe('GET /v1/org/resources', () => {
       })
     })
 
+    it('leaves the rolling limits out until the member spends on a managed model', async () => {
+      await showUsage()
+      await harness.db
+        .insert(orgAgent)
+        .values({ id: 'agent-1', orgId: getCurrentOrganizationId(), name: 'Researcher', url: 'wss://agent.test' })
+      expect(await usageOf()).toMatchObject({ fiveHour: null, sevenDay: null })
+
+      await spend(900n, { provider: 'agent', model: 'agent-1' })
+      expect(await usageOf()).toMatchObject({ fiveHour: null, sevenDay: null })
+
+      // A spend too small to move the ratio still counts as use.
+      await spend(0n, { costNanoUsd: 1n })
+      expect(await usageOf()).toMatchObject({ fiveHour: 0, sevenDay: 0 })
+    })
+
+    it('keeps both rolling limits after spend in the last 7 days, even with none in the last 5 hours', async () => {
+      await showUsage()
+      const rolling = getInferenceQuotaLimits(getSettings(), false)
+      await spend(500n, { createdAt: new Date(Date.now() - 6 * 60 * 60 * 1000) })
+
+      expect(await usageOf()).toMatchObject({
+        fiveHour: 0,
+        sevenDay: usageLimitRatio(500n * 10_000_000n, rolling.sevenDayCents),
+      })
+    })
+
     it('leaves the month out when no monthly limit applies', async () => {
       await showUsage()
       await spend(500n)

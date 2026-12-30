@@ -61,8 +61,9 @@ const memberRow = (index: number, overrides: Partial<UsageMemberRow> = {}): Usag
   costNanoUsd: `${(10 - index) * 100_000_000}`,
   monthToDateNanoUsd: '500000000',
   limit: { memberCents: null, group: null },
-  fiveHour: { spentNanoUsd: '0', limitCents: 1500 },
-  sevenDay: { spentNanoUsd: '0', limitCents: 7500 },
+  // Nothing spent on managed models in the last 7 days, so the backend sends no rolling windows.
+  fiveHour: null,
+  sevenDay: null,
   ...overrides,
 })
 
@@ -472,7 +473,14 @@ describe('UsagePage', () => {
   it("meters the member's rolling windows before the month, and only the windows with a limit", async () => {
     await renderPage('/admin/usage?userId=u1', {
       members: () => ({
-        body: { members: [memberRow(1, { fiveHour: { spentNanoUsd: '12600000000', limitCents: 1500 } })] },
+        body: {
+          members: [
+            memberRow(1, {
+              fiveHour: { spentNanoUsd: '12600000000', limitCents: 1500 },
+              sevenDay: { spentNanoUsd: '12600000000', limitCents: 7500 },
+            }),
+          ],
+        },
       }),
     })
 

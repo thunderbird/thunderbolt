@@ -31,7 +31,13 @@ import {
 import { isTimestampBound, usageUserIdMaxLength } from '@shared/timestamp-bounds'
 import { and, desc, eq, not, type SQLWrapper, sql } from 'drizzle-orm'
 import { t } from 'elysia'
-import { agentUsageProvider, getInferenceQuotaLimits, loadMemberUsageLimit, readInferenceSpend } from './usage-ledger'
+import {
+  agentUsageProvider,
+  getInferenceQuotaLimits,
+  hasRollingSpend,
+  loadMemberUsageLimit,
+  readInferenceSpend,
+} from './usage-ledger'
 
 // The bounds stay text, which `timestampBound` checks: a `Date` would drop their microseconds. A NUL in `userId`
 // is refused here, since Postgres text cannot hold one.
@@ -411,12 +417,17 @@ export const listUsageMembers = async (
       ])
       // A member without access has no groups that count; their own limit still shows.
       const groups = memberGroups ?? { userId: row.member.id, membershipId, localGroupIds: [], scimGroups: [] }
+      const showRolling = hasRollingSpend(spend)
       return {
         ...row,
         monthToDateNanoUsd: spend.monthSpentNanoUsd.toString(),
         limit: await loadMemberUsageLimit(database, groups),
-        fiveHour: { spentNanoUsd: spend.fiveHourSpentNanoUsd.toString(), limitCents: rolling.fiveHourCents },
-        sevenDay: { spentNanoUsd: spend.sevenDaySpentNanoUsd.toString(), limitCents: rolling.sevenDayCents },
+        fiveHour: showRolling
+          ? { spentNanoUsd: spend.fiveHourSpentNanoUsd.toString(), limitCents: rolling.fiveHourCents }
+          : null,
+        sevenDay: showRolling
+          ? { spentNanoUsd: spend.sevenDaySpentNanoUsd.toString(), limitCents: rolling.sevenDayCents }
+          : null,
       }
     }),
   )

@@ -72,10 +72,10 @@ test.describe('usage policies', () => {
       await setShowUsage(page, true)
       ;({ menu } = await openAccountMenu(member.page))
       await expect(menu.getByText('Your usage', { exact: true })).toBeVisible()
-      // Members see the share of each limit, never an amount.
-      for (const bar of ['5-hour limit used', '7-day limit used', 'Monthly limit used']) {
-        await expect(menu.getByRole('progressbar', { name: bar })).toBeVisible()
-      }
+      // Members see the share of each limit, never an amount. The rolling limits count managed models only, and this
+      // member has used none, so only the month shows.
+      await expect(menu.getByRole('progressbar', { name: 'Monthly limit used' })).toBeVisible()
+      await expect(menu.getByRole('progressbar')).toHaveCount(1)
       await expect(menu.getByText('This month')).toBeVisible()
       await expect(menu.getByText(/The monthly limit resets on /)).toBeVisible()
       await expect(menu.getByText(/\$\d/)).toHaveCount(0)

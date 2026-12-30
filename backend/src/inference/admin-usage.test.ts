@@ -699,7 +699,9 @@ describe('admin usage API', () => {
               costNanoUsd: '0',
               monthToDateNanoUsd: '0',
               limit: { memberCents: null, group: null },
-              ...rollingOf('0'),
+              // Nothing spent in the rolling windows, so there is nothing to show against them.
+              fiveHour: null,
+              sevenDay: null,
             },
           ],
         })

@@ -310,6 +310,13 @@ export const readInferenceSpend = async (database: InferenceDatabase, userId: st
   return spend
 }
 
+/**
+ * Whether the rolling windows are worth showing: they count managed models only, so a member who used none in the
+ * last 7 days, or only org agents, would see them sit at zero. The 7 days include the 5 hours, and every limit is
+ * positive, so a member a rolling limit refuses always has spend here.
+ */
+export const hasRollingSpend = (spend: InferenceSpend) => spend.sevenDaySpentNanoUsd > 0n
+
 /** What is left of `limitCents` after `spent`; negative once spend passed it. */
 const leftOf = (limitCents: number, spent: bigint) => centsToNanoUsd(limitCents) - spent
 

@@ -172,8 +172,9 @@ and rate limits on managed [models](#models) still apply and can refuse a model 
 A member's usage opens with their name, and the group whose limit applies to them if there is one, then
 **Limits**: their spend against each limit that applies to them, the last 5
 hours and the last 7 days on the managed models, then this month, each with the amount, its share of the
-limit and **Limit reached** at 100%. Under the meters, a line says where the monthly limit comes from
-and when it resets, and the limit button beside **Limits** changes the monthly limit in place. Then come
+limit and **Limit reached** at 100%. The 5-hour and 7-day meters appear together once the member has
+spent on a managed model in the last 7 days. A member who uses only your agents sees the month alone.
+Under the meters, a line says where the monthly limit comes from and when it resets, and the limit button beside **Limits** changes the monthly limit in place. Then come
 the same totals and daily cost as the overview for that member alone, and a table of their turns, tokens and
 cost **By agent and model**, with a total row. Last comes **Turns**, folded until you open it, with the
 number of turns in its title. Opening it reloads the member's figures, so that number matches the list.
@@ -216,9 +217,10 @@ and the group's name for a member who gets a group's limit. To give that member 
   Then each member sees, under **Your usage** in the account menu, the percentage they have used of each
   limit that applies to them (the last 5 hours, the last 7 days and this month) and the date the monthly
   limit resets. They never see dollar amounts or anyone else's usage. The 5-hour and 7-day limits apply
-  to managed models only, so a member at 100% of one of them can still use your agents. A request still
-  running counts for the amount your server set aside for it, so the percentage can drop when the request ends
-  for less. A member who reaches a limit is told so in the chat.
+  to managed models only, so a member at 100% of one of them can still use your agents. A member sees
+  those two only after spending on a managed model in the last 7 days. Without that spend or a monthly
+  limit, the account menu shows no usage at all. A request still running counts for the amount your server set
+  aside for it, so the percentage can drop when the request ends for less. A member who reaches a limit is told so in the chat.
 
 ## Policies
 

@@ -53,6 +53,14 @@ describe('MemberUsageSummary', () => {
     expect(screen.queryByText(/monthly limit resets/)).toBeNull()
   })
 
+  it('keeps both rolling limits at 0% once the member spent too little to move them', () => {
+    render(<MemberUsageSummary usage={usageOf({ fiveHour: 0, sevenDay: 0, month: null })} />)
+
+    expect(screen.getByRole('progressbar', { name: '5-hour limit used' })).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: '7-day limit used' })).toBeInTheDocument()
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2)
+  })
+
   it('names the UTC reset day from a time zone west of UTC', () => {
     const originalTimeZone = process.env.TZ
     process.env.TZ = 'America/Los_Angeles'
@@ -88,5 +96,6 @@ describe('hasActiveUsageLimit', () => {
   it('is false only when no limit applies', () => {
     expect(hasActiveUsageLimit(usageOf({ fiveHour: null, sevenDay: null, month: null }))).toBe(false)
     expect(hasActiveUsageLimit(usageOf({ fiveHour: null, sevenDay: null }))).toBe(true)
+    expect(hasActiveUsageLimit(usageOf({ fiveHour: 0, sevenDay: 0, month: null }))).toBe(true)
   })
 })

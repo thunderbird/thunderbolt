@@ -65,8 +65,8 @@ const usageRow: UsageMemberRow = {
   costNanoUsd: '0',
   monthToDateNanoUsd: '1000000000',
   limit: { memberCents: null, group: { groupId: 'g1', name: 'Engineering', cents: 20000 } },
-  fiveHour: { spentNanoUsd: '0', limitCents: 1500 },
-  sevenDay: { spentNanoUsd: '0', limitCents: 7500 },
+  fiveHour: null,
+  sevenDay: null,
 }
 
 /** The link reviews the backend holds; a test sets them before rendering. */

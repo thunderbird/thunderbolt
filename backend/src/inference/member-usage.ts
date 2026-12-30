@@ -6,11 +6,18 @@ import { getSettings } from '@/config/settings'
 import type { QueryableDatabase } from '@/db/client'
 import type { MemberGroups } from '@/org/access'
 import { type MemberUsage, nextMonthStartUtc, usageLimitRatio } from '@shared/usage-limits'
-import { effectiveLimitCents, getInferenceQuotaLimits, loadMemberUsageLimit, readInferenceSpend } from './usage-ledger'
+import {
+  effectiveLimitCents,
+  getInferenceQuotaLimits,
+  hasRollingSpend,
+  loadMemberUsageLimit,
+  readInferenceSpend,
+} from './usage-ledger'
 
 /**
  * The share a member has used of each limit that applies to them, from the spend admission counts, so a limit shown
- * as reached is one that refuses the next turn. Members are signed in, so the registered rolling limits apply.
+ * as reached is one that refuses the next turn. Members are signed in, so the registered rolling limits apply; they
+ * stay null until the member spends on a managed model (see `hasRollingSpend`).
  */
 export const getMemberUsage = async (database: QueryableDatabase, groups: MemberGroups): Promise<MemberUsage> => {
   const [spend, limit] = await Promise.all([
@@ -18,9 +25,10 @@ export const getMemberUsage = async (database: QueryableDatabase, groups: Member
     loadMemberUsageLimit(database, groups),
   ])
   const rolling = getInferenceQuotaLimits(getSettings(), false)
+  const showRolling = hasRollingSpend(spend)
   return {
-    fiveHour: usageLimitRatio(spend.fiveHourSpentNanoUsd, rolling.fiveHourCents),
-    sevenDay: usageLimitRatio(spend.sevenDaySpentNanoUsd, rolling.sevenDayCents),
+    fiveHour: showRolling ? usageLimitRatio(spend.fiveHourSpentNanoUsd, rolling.fiveHourCents) : null,
+    sevenDay: showRolling ? usageLimitRatio(spend.sevenDaySpentNanoUsd, rolling.sevenDayCents) : null,
     month: usageLimitRatio(spend.monthSpentNanoUsd, effectiveLimitCents(limit)),
     resetsAt: nextMonthStartUtc(new Date()).toISOString(),
   }

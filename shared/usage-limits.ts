@@ -52,7 +52,8 @@ export const effectiveMonthlyLimitCents = (memberCents: number | null, groupCent
 
 /**
  * `GET /v1/org/usage`: the share the caller has used of each of their limits (see `usageLimitRatio`), shortest window
- * first, with holds counted as admission counts them. Null where no limit applies. Members never see amounts.
+ * first, with holds counted as admission counts them. Null where no limit applies, and both rolling windows null
+ * until the member spends on a managed model in the last 7 days. Members never see amounts.
  */
 export type MemberUsage = {
   /** Managed inference in the last 5 hours. */

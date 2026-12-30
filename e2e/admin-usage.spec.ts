@@ -294,13 +294,12 @@ test("an admin sets a member's limit from the members list, finds it under Limit
   await saveLimit(page, rowTrigger, member.email, '12')
   await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $12 per month`)
 
-  // The panel shows the month's spend against it, after the rolling windows.
+  // The panel shows the month's spend against it. The rolling windows count managed models only, and this member
+  // has used none, so they get no meters.
   await page.getByText(member.email, { exact: true }).first().click()
   await expect(panel(page).getByText('$0.00 of $12')).toBeVisible()
-  await expect(panel(page).getByRole('progressbar')).toHaveCount(3)
-  for (const bar of ['5-hour limit used', '7-day limit used', 'Monthly limit used']) {
-    await expect(panel(page).getByRole('progressbar', { name: bar })).toBeVisible()
-  }
+  await expect(panel(page).getByRole('progressbar')).toHaveCount(1)
+  await expect(panel(page).getByRole('progressbar', { name: 'Monthly limit used' })).toBeVisible()
 
   await page.goto('/admin/usage?tab=limits')
   const memberLimit = page.getByRole('list', { name: 'Member limits' }).getByRole('listitem').filter({

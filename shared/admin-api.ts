@@ -730,9 +730,9 @@ export type UsageMemberRow = {
   /** Spend since the start of the current UTC month, whatever the window. Holds count, as enforcement counts them. */
   monthToDateNanoUsd: string
   limit: MemberUsageLimit
-  /** The last 5 hours, or null when no 5-hour limit applies. */
+  /** The last 5 hours; null when no 5-hour limit applies or the member spent nothing on managed models in 7 days. */
   fiveHour: RollingUsage | null
-  /** The last 7 days, or null when no 7-day limit applies. */
+  /** The last 7 days; null when no 7-day limit applies or the member spent nothing on managed models in them. */
   sevenDay: RollingUsage | null
 }
 

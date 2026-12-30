@@ -259,13 +259,12 @@ describe('openTransport — agent-type routing', () => {
 describe('openTransport — admin organization agents', () => {
   const bearer = `thunderbolt.bearer.${encodeWsBearer('token-abc')}`
   const routeUrl = 'wss://cloud.test/v1/org/agents/ws?agent=a1&rev=r'
-  const open = (url: string, isDevelopment = false) =>
+  const open = (url: string) =>
     openTransport({
       url,
       transport: 'websocket',
       agentType: 'managed-acp',
       isAdminOrgAgent: true,
-      isDevelopment: () => isDevelopment,
       signal: new AbortController().signal,
       isStandalone: () => false,
       httpClient: stubHttpClient,
@@ -302,14 +301,26 @@ describe('openTransport — admin organization agents', () => {
       window.happyDOM?.setURL(originalHref)
     })
 
-    it('resolves it against the page and allows plain ws to loopback in development', async () => {
-      const transport = await open('ws://localhost:1420/v1/org/agents/ws?agent=a1&rev=r', true)
-      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
-      transport.close()
+    // A local Docker Compose install serves a production build at http://localhost:3000 with the backend under /v1.
+    it.each(['/v1/org/agents/ws?agent=a1&rev=r', '/v1/haystack/ws?agent=a1'])(
+      'resolves it against the page and allows plain ws to the loopback backend at %s',
+      async (path) => {
+        window.happyDOM?.setURL('http://localhost:3000/chats')
+        const transport = await open(`ws://localhost:3000${path}`)
+        expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+        transport.close()
+      },
+    )
+
+    it('refuses plain ws to loopback on a port that is not the backend', async () => {
+      window.happyDOM?.setURL('http://localhost:3000/chats')
+      await expect(open('ws://localhost:8000/v1/org/agents/ws?agent=a1&rev=r')).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
     })
 
-    it('refuses plain ws to loopback outside development', async () => {
-      await expect(open('ws://localhost:1420/v1/org/agents/ws?agent=a1&rev=r')).rejects.toThrow()
+    it('refuses plain ws to a backend off loopback', async () => {
+      window.happyDOM?.setURL('http://lan.test:3000/chats')
+      await expect(open('ws://lan.test:3000/v1/org/agents/ws?agent=a1&rev=r')).rejects.toThrow()
       expect(FakeBrowserSocket.instances).toHaveLength(0)
     })
 

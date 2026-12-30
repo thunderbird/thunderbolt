@@ -16,7 +16,7 @@
  *     against the backend itself. Tunnelling through the universal proxy is
  *     wrong on two counts: the proxy rejects same-origin and `ws://` targets,
  *     and the extra hop would strip the credential. Admin agents must use
- *     the active backend's origin over TLS, except on loopback in development.
+ *     the active backend's origin over TLS, except on loopback.
  *     The path falls back to a
  *     direct, unauthenticated connect only when no `httpClient` is wired
  *     (true Standalone — no backend reachable).
@@ -54,25 +54,25 @@ export type OpenTransportInputs = {
   getAuthToken?: () => string | null
   /** An agent an org admin registered: refused, not dialed without the bearer, when its URL is not the backend's. */
   isAdminOrgAgent?: boolean
-  /** Test seam — production reads `import.meta.env.DEV`. */
-  isDevelopment?: () => boolean
 }
 
 const cloudWsUrl = (): string => useLocalSettingsStore.getState().cloudUrl
 
 /**
  * Whether the member's bearer may ride to the managed socket at `url`: only on the active backend's
- * own origin (`http` → `ws`, `https` → `wss`), and over TLS unless it is loopback in development.
+ * own origin (`http` → `ws`, `https` → `wss`), and over TLS unless that origin is loopback, as in a
+ * local Docker Compose install.
  */
-const mayCarryBearer = (url: string, isDevelopment: boolean): boolean => {
+const mayCarryBearer = (url: string): boolean => {
   const backendOrigin = backendWsOrigin()
   const target = parseUrl(url)
   if (!backendOrigin || !target || `${target.protocol}//${target.host}` !== backendOrigin) {
     return false
   }
-  return target.protocol === 'wss:' || (isDevelopment && isLoopbackHost(target.hostname))
+  return target.protocol === 'wss:' || isLoopbackHost(target.hostname)
 }
 
+/** `url` as a `URL`, read against `base` when given, or null when it does not parse. */
 const parseUrl = (url: string, base?: string): URL | null => (URL.canParse(url, base) ? new URL(url, base) : null)
 
 /**
@@ -109,7 +109,7 @@ export const openTransport = async (inputs: OpenTransportInputs): Promise<AcpTra
   if (inputs.transport === 'iroh') {
     return openIrohTransport({ target: inputs.url, signal: inputs.signal, httpClient: inputs.httpClient })
   }
-  if (inputs.isAdminOrgAgent && !mayCarryBearer(inputs.url, isDevelopment(inputs))) {
+  if (inputs.isAdminOrgAgent && !mayCarryBearer(inputs.url)) {
     throw new Error('Refusing to connect: the org agent is not on the active backend')
   }
   const webSocketFactory = inputs.webSocketFactory ?? resolveWebSocketFactory(inputs)
@@ -158,8 +158,6 @@ const resolveManagedAcpFactory = (inputs: OpenTransportInputs): WebSocketFactory
     : [wsCarrierSubprotocol]
   return (url) => new WebSocket(url, protocols) as unknown as WebSocketLike
 }
-
-const isDevelopment = (inputs: OpenTransportInputs): boolean => (inputs.isDevelopment ?? (() => import.meta.env.DEV))()
 
 // Re-export for callers that build their own transport (e.g. integration tests).
 export type { AnyMessage }

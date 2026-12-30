@@ -572,8 +572,8 @@ the app drop that agent's sessions. The route ignores it.
 
 The route is the only way the app reaches an admin's agent. The app refuses an admin agent row still
 stored as `remote-acp` with the agent's own URL (from before this route) until a refresh replaces
-it, and sends the bearer only to the active backend's own origin, over TLS unless it is loopback in
-development. An older preview build that still holds an admin agent's original URL can make
+it, and sends the bearer only to the active backend's own origin, over TLS unless that origin is
+loopback, as in a local Docker Compose install. An older preview build that still holds an admin agent's original URL can make
 unmetered connections to that agent until its agent list refreshes. The route is not a security
 boundary for the agent itself. Someone who already knows
 the URL can reach the agent without it:

@@ -58,4 +58,9 @@ describe('usage periods', () => {
     const to = '2026-11-30T23:59:59.999999Z'
     expect(usagePeriodRange({ to }, now).end.toISOString()).toBe('2026-11-30T23:59:59.999Z')
   })
+
+  it('reads a given start as the instant it names', () => {
+    const from = '2026-11-01T03:00:00.000Z'
+    expect(usagePeriodRange({ from }, now).start.toISOString()).toBe(from)
+  })
 })

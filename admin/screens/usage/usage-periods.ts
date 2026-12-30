@@ -2,6 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
+import { toDate } from '@/i18n/format'
 import type { UsageQuery } from '@shared/admin-api'
 import { type UsagePeriod, usagePeriods } from '../../api/usage-url'
 import { toLocalDay } from '../../components/date-field'
@@ -50,6 +51,6 @@ export const usagePeriodOf = (query: UsageQuery, now: Date, named?: UsagePeriod)
 
 /** The first and last moment of a period, for its label: a missing bound reads as the server reads it. */
 export const usagePeriodRange = (bounds: Bounds, now: Date) => {
-  const end = bounds.to ? new Date(bounds.to) : now
-  return { start: bounds.from ? new Date(bounds.from) : new Date(end.getTime() - 30 * dayMs), end }
+  const end = bounds.to ? toDate(bounds.to) : now
+  return { start: bounds.from ? toDate(bounds.from) : new Date(end.getTime() - 30 * dayMs), end }
 }

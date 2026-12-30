@@ -54,6 +54,8 @@ fi
 POSTGRES_PORT="${E2E_POSTGRES_PORT:-5434}"
 POWERSYNC_PORT="${E2E_POWERSYNC_PORT:-8081}"
 COMPOSE_FILE="$ROOT_DIR/powersync-service/docker-compose.yml"
+# Where a failed run's container logs land; the sync-scale runner points it at its own profile's directory.
+LOG_DIR="$ROOT_DIR/${E2EE_LOG_DIR:-test-results}"
 
 export COMPOSE_PROJECT_NAME
 export POSTGRES_PORT
@@ -62,6 +64,13 @@ export E2E_POSTGRES_PORT="$POSTGRES_PORT"
 export E2E_POWERSYNC_PORT="$POWERSYNC_PORT"
 
 cleanup() {
+  local status=$?
+  # A failed run leaves the service logs behind: the containers and their logs are gone after the teardown below.
+  if [[ "$status" != "0" ]]; then
+    mkdir -p "$LOG_DIR"
+    docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" logs --no-color --timestamps \
+      >"$LOG_DIR/harness-containers.log" 2>&1 || true
+  fi
   if [[ "$KEEP" == "1" ]]; then
     echo "[e2ee] --keep: leaving the harness up (postgres:${POSTGRES_PORT}, powersync:${POWERSYNC_PORT})."
     echo "[e2ee] tear down with: docker compose -p ${COMPOSE_PROJECT_NAME} -f ${COMPOSE_FILE} down --volumes --remove-orphans"
@@ -72,7 +81,9 @@ cleanup() {
   docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" down --volumes --remove-orphans
 }
 
-trap cleanup EXIT INT TERM
+# A signal exits non-zero so cleanup runs once, from EXIT.
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # Idempotent: reuses healthy containers (a fast no-op under --keep), or boots them.
 docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" up --detach --wait
@@ -91,4 +102,4 @@ throw new Error('PowerSync readiness probe timed out')
 "
 
 cd "$ROOT_DIR"
-bunx playwright test --config=playwright.e2ee.config.ts ${PW_ARGS[@]+"${PW_ARGS[@]}"}
+bunx playwright test --config=${E2EE_PLAYWRIGHT_CONFIG:-playwright.e2ee.config.ts} ${PW_ARGS[@]+"${PW_ARGS[@]}"}

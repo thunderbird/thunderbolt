@@ -41,6 +41,7 @@ if (import.meta.main) {
         ['playwright.e2ee.config.ts'],
         // The passkey specs run in their own invocation (see playwright.e2ee.config.ts).
         ['playwright.e2ee.config.ts', { E2E_PASSKEY_ENABLED: 'true' }],
+        ['playwright.sync-scale.config.ts'],
       ] satisfies [string, Record<string, string>?][]
     ).map(listSpecFiles),
   )

@@ -23,7 +23,7 @@ export const sql = postgres(`postgresql://postgres:postgres@${servicesHost}:${po
 })
 
 /** PowerSync's own storage database, where `bucket_data` holds every op the service has queued for devices. */
-const storageSql = postgres(`postgresql://postgres:postgres@${servicesHost}:${postgresPort}/powersync_storage`, {
+export const storageSql = postgres(`postgresql://postgres:postgres@${servicesHost}:${postgresPort}/powersync_storage`, {
   max: 1,
   onnotice: () => {},
 })

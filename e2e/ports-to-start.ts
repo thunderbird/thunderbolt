@@ -7,9 +7,11 @@
  * projects (`--project=<name>`) starts only theirs. Any other form (`--project <name>`, a pattern) starts them all.
  */
 export const portsToStart = (projectPorts: Record<string, number[]>, argv: string[]): number[] => {
-  const named = argv.flatMap((arg) => arg.match(/^--project=(.+)/)?.[1] ?? [])
-  if (named.length === 0 || argv.includes('--project') || named.some((name) => !(name in projectPorts))) {
+  const names = argv.flatMap((arg) => arg.match(/^--project=(.+)/)?.[1] ?? [])
+  // Nightly profiles such as admin-firefox-mobile use the same servers as the base project.
+  const projects = names.map((name) => name.replace(/-(?:chromium|firefox|webkit)-(?:desktop|mobile|iphone)$/, ''))
+  if (projects.length === 0 || argv.includes('--project') || projects.some((name) => !(name in projectPorts))) {
     return Object.values(projectPorts).flat()
   }
-  return named.flatMap((name) => projectPorts[name])
+  return projects.flatMap((name) => projectPorts[name])
 }

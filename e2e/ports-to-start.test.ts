@@ -11,6 +11,8 @@ const allPorts = [1424, 8005, 1421, 8002]
 test.each([
   ['one named project', ['--project=oidc'], [1421, 8002]],
   ['several named projects', ['--project=oidc', '--shard=1/3', '--project=consumer'], [1421, 8002, 1424, 8005]],
+  ['a nightly iPhone profile', ['--project=oidc-webkit-iphone'], [1421, 8002]],
+  ['nightly profiles', ['--project=consumer-chromium-desktop', '--project=artifact-firefox-mobile'], [1424, 8005]],
   ['a project without servers', ['--project=artifact'], []],
   ['no named project', ['e2e/oidc-login.spec.ts'], allPorts],
   ['a name after a space', ['--project', 'oidc'], allPorts],

@@ -81,7 +81,7 @@ test.describe.serial('sync state on a device that holds no keys', () => {
   })
 })
 
-test.describe.serial('session expiry on a device that lost its keys', () => {
+test.describe('session expiry on a device that lost its keys', () => {
   test('prompts sign-in when the canary probe is rejected before the app has mounted', async ({ page }) => {
     test.setTimeout(240_000)
 
@@ -117,9 +117,9 @@ test.describe.serial('session expiry on a device that lost its keys', () => {
     await page.reload()
 
     await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
-    await expect(page.getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })).toBeVisible({
-      timeout: 20_000,
-    })
+    // The sign-in page and the dialog both show this form.
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: 'Your session ended', exact: true })).toBeVisible()
   })
 
   test('prompts sign-in when the rejection arrives while the cached session is expired and the slot is unbound', async ({
@@ -173,8 +173,10 @@ test.describe.serial('session expiry on a device that lost its keys', () => {
     await page.reload()
 
     await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
-    // Without the modal provider the request for it is lost, but the cleared token still leaves the
-    // signed-out app on its sign-in screen, which says the session ended, so the user is asked to sign in either way.
-    await expect(page.getByText('Your session ended').first()).toBeVisible({ timeout: 40_000 })
+    // The empty chat can show the notice without the sign-in form.
+    await expect(page.getByRole('heading', { name: 'Your session ended', exact: true })).toBeVisible({
+      timeout: 40_000,
+    })
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible()
   })
 })

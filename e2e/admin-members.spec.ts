@@ -113,9 +113,16 @@ test(
     expect(await canaryStatus(request, member.token)).not.toBe(401)
 
     await openMember(page, member.email)
-    await choosePanelAction(page, 'Block')
-    await page.getByLabel('Reason (optional)').fill('Lost laptop')
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Block member' }).click()
+    await panelMenu(page).press('Enter')
+    await page.getByRole('menuitem', { name: 'Block', exact: true }).press('Enter')
+    await expect(page.locator('[role="menu"]')).toHaveCount(0)
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+    const reason = page.getByLabel('Reason (optional)')
+    await reason.click()
+    await expect(reason).toBeFocused()
+    await reason.fill('Lost laptop')
+    await dialog.getByRole('button', { name: 'Block member' }).click()
     await expect(page.getByText('Blocked by an admin')).toBeVisible()
     await expect(page.getByText(/^Blocked on .+: Lost laptop$/)).toBeVisible()
 
@@ -167,7 +174,7 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
   const member = await adminApi.seedMember()
   const { connection, token } = await adminApi.seedScimConnection()
   seededConnections.push(connection.id)
-  const scim = (method: 'POST' | 'DELETE', path: string, data?: unknown) =>
+  const scim = (method: 'POST' | 'DELETE', path: string, data?: typeof scimUser) =>
     request.fetch(`${adminApiBaseUrl}${scimBasePath}${path}`, {
       method,
       data,

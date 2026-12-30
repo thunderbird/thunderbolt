@@ -175,7 +175,7 @@ bun run test:backend:5x
 # needs CI's Postgres too: without TEST_POSTGRES_URL the Postgres suites skip and the
 # run holds different tests. The dev stack's Postgres works (port $POSTGRES_PORT, 5433).
 cd backend && TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
-  bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+  bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts' -not -path '*org/agent-ws.test.ts')
 
 # A single file
 cd backend && bun test src/waitlist/routes.test.ts --timeout 5000

@@ -134,7 +134,8 @@ export const DailyCostChart = ({ report }: { report: UsageReport }) => {
         </div>
       </div>
       <table className="sr-only">
-        <caption>
+        {/* The table's sr-only clips only the table box, and a caption sits outside it. */}
+        <caption className="sr-only">
           <Trans>Daily cost</Trans>
         </caption>
         <thead>

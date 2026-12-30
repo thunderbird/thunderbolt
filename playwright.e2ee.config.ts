@@ -16,17 +16,10 @@ import { getChromeLaunchOptions } from './scripts/chrome'
 import { testOrgEscrowPublicKey } from './e2e/e2ee/org-escrow-key'
 
 const isCI = !!process.env.CI
-// Opt-in local speedups (see scripts/run-e2ee-powersync.sh):
-//   E2EE_SKIP_BUILD=1 — reuse the existing dist/ instead of a cold prod build.
-//     A spec-only or backend-only change does not touch the frontend bundle, so
-//     the multi-minute `vite build` is pure waste on repeat runs. Requires a
-//     dist/ from a prior full run; `vite preview` fails loudly without one.
-//   E2EE_WORKERS=N — parallelize across spec FILES (fullyParallel stays off, so
-//     tests within a file still run in order). Each test uses a unique account,
-//     so data is isolated; the ceiling is CPU/RAM — several wa-sqlite contexts
-//     thrash a constrained runner and produce FALSE failures, so raise this
-//     deliberately (2–3 on a capable box). CI's 4-vCPU runners use 2 (e2e.yml).
-//     Default: 1.
+// Several devices sign in with one email. The test backend can issue each code immediately.
+process.env.TEST_OTP_COOLDOWN_MS ??= '0'
+// Reuse dist/ only when the frontend is unchanged. CI reuses it for the passkey run.
+// Each worker opens several databases. CI uses two workers on four cores to avoid timeouts.
 const skipBuild = !!process.env.E2EE_SKIP_BUILD
 const workers = process.env.E2EE_WORKERS ? Number(process.env.E2EE_WORKERS) : 1
 const frontendPort = 1423
@@ -64,6 +57,8 @@ const backendEnv = (port: number, extra: Record<string, string> = {}): Record<st
   // backend — `getSettings()` reads the process env, and a local MIN_APP_VERSION
   // would 426 every app request and fail the hard-cutover guard spec.
   MIN_APP_VERSION: '',
+  // Lets TEST_OTP_COOLDOWN_MS apply and makes every sign-in code the fixed test one.
+  NODE_ENV: 'test',
   // Org escrow (THU-804) enabled suite-wide: every AK create/change in every
   // spec must persist an org envelope, which exercises the required-when-enabled
   // path across setup/rotate/upgrade. org-escrow.spec.ts holds the private key.
@@ -97,15 +92,13 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: passkeyRun ? passkeySpecs : '**/e2e/e2ee/**/*.spec.ts',
   testIgnore: passkeyRun ? undefined : passkeySpecs,
-  fullyParallel: false,
+  // Splitting by file left one runner with twice as much work as another.
+  fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   workers,
   reporter: isCI ? 'blob' : 'list',
-  // These are heavy multi-device flows (build + several OTP logins with cooldowns
-  // + cross-device sync waits) run serially on a constrained CI runner; 120s per
-  // test is too tight once the migration itself succeeds and the follower/recovery
-  // phases run.
+  // Signing in on several devices and waiting for them to sync can take over two minutes on CI.
   timeout: 240_000,
   expect: { timeout: 15_000 },
   use: {

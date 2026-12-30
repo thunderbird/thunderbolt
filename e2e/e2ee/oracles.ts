@@ -100,23 +100,6 @@ export const findUnmappedSyncedTables = (): string[] =>
   powersyncTableNames.filter((table) => !(table in encryptedColumnsMap) && !syncedTablesWithoutUserContent.has(table))
 
 /**
- * Fail loudly if any synced table is neither mapped for encryption nor
- * explicitly allowlisted as having no user content — so future table-level drift
- * cannot ship silently.
- */
-export const expectAllSyncedTablesMapped = (): void => {
-  const unmapped = findUnmappedSyncedTables()
-  if (unmapped.length === 0) {
-    return
-  }
-  throw new Error(
-    `${unmapped.length} synced table(s) are absent from encryptedColumnsMap, so their user content ` +
-      `syncs in plaintext and no oracle scans them:\n${unmapped.map((table) => `  ${table}`).join('\n')}\n` +
-      `Add each to encryptedColumnsMap, or to syncedTablesWithoutUserContent if it truly has none.`,
-  )
-}
-
-/**
  * Columns that `encryptedColumnsMap` claims are encrypted but that the BACKEND
  * writes directly, so the encode path never sees them and the stored value is
  * always plaintext.

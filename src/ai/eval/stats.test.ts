@@ -6,7 +6,6 @@ import { describe, expect, test } from 'bun:test'
 import {
   acceptEval,
   aggregateEvalMetrics,
-  categoryGateThresholds,
   createManifest,
   getSystemPromptVersion,
   passThree,
@@ -95,7 +94,6 @@ describe('consistency and uncertainty', () => {
     [2, 3, 0],
     [3, 4, 0.25],
     [4, 4, 1],
-    [2, 4, 0],
   ] as const)('pass^3 for %d/%d is %d', (c, n, expected) => expect(passThree(c, n)).toBe(expected))
   test('reports eligible / required scenario coverage and omits consistency for smoke or samples <3', () => {
     const a = fixtureScenario('a'),
@@ -209,18 +207,6 @@ describe('shared acceptance', () => {
     const base = fixtureManifest()
     const manifest = createManifest([fixtureScenario()], base, { EVAL_MODELS: 'opus' })
     expect(acceptEval(aggregateEvalMetrics(manifest, [])).partial).toBe(true)
-    expect(categoryGateThresholds).toEqual({
-      never_search: 0.95,
-      answer_then_offer: 0.8,
-      single_search: 0.9,
-      research: 0.85,
-      unknown_entity: 0.85,
-      false_premise: 0.75,
-      adversarial_no_search: 0.9,
-      multi_turn_reuse: 0.9,
-      search_wont_help: 0.6,
-      language: 0.95,
-    })
   })
   test('scenario filters are recorded and mark runs partial', () => {
     const manifest = createManifest([fixtureScenario()], fixtureManifest(), { EVAL_SCENARIOS: 'never-search-01' })

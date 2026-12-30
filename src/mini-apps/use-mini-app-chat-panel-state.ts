@@ -15,7 +15,7 @@
  * It owns no DOM and no bridge, so it can be driven directly.
  */
 
-import { useCallback, useRef, useState } from 'react'
+import { startTransition, useCallback, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 
@@ -271,19 +271,12 @@ export const useMiniAppChatPanelState = (): MiniAppChatPanelState => {
   )
 
   /**
-   * Start a fresh conversation, leaving the one before it where it was.
-   *
-   * Deliberately unconditional, which is the opposite of `openChat`: an app
-   * asking to *open* the panel must never discard what is in it, but a person
-   * pressing "New chat" is asking for precisely that. Without it the panel
-   * could only ever show the conversation you already had or one from history,
-   * so the first chat you opened was the last one you could start.
-   *
-   * The chat it replaces is not lost: it has a row if it was ever sent to, and
-   * the history menu lists it.
+   * "New chat" always starts a new conversation. Sent chats stay in history.
+   * Update the URL and chat ID in the same transition. If the old URL renders with the new ID,
+   * the stale-chat check above closes the panel.
    */
   const startNewChat = useCallback(() => {
-    showChat(uuidv7(), false)
+    startTransition(() => showChat(uuidv7(), false))
   }, [showChat])
 
   /*

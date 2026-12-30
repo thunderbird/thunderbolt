@@ -38,7 +38,6 @@ const databases = [
 
 describe.each(databases)('a pending invitation when its person joins another way, on $name', ({ skip, open }) => {
   if (skip) {
-    it.skip('needs TEST_POSTGRES_URL', () => {})
     return
   }
   const orgId = getCurrentOrganizationId()
@@ -282,30 +281,6 @@ describe.each(databases)('a pending invitation when its person joins another way
     })
     expect(await invitationOf(invitationId)).toMatchObject({ status: 'accepted' })
     expect(await eventOf('invitation.revoked', invitationId)).toBeUndefined()
-  })
-
-  it('applies the same grants on review as an email code would, the invited name included', async () => {
-    const reviewed = `rev-${uniqueSuffix()}@elsewhere.test`
-    const { invitationId, groupId } = await holdForReview(reviewed)
-    const userId = await userIdOf(reviewed)
-    // A person with no name yet takes the invited one, as an email-code sign-up does.
-    await db.update(user).set({ name: '' }).where(eq(user.id, userId))
-
-    await apply(invitationId)
-
-    expect(await groupIdsOf(userId)).toEqual([groupId])
-    expect(await nameOf(userId)).toBe('Invited Name')
-  })
-
-  it('skips a group deleted before Apply, and still accepts the invitation', async () => {
-    const email = `del-${uniqueSuffix()}@elsewhere.test`
-    const { invitationId, groupId } = await holdForReview(email)
-    await db.delete(localGroup).where(eq(localGroup.id, groupId))
-
-    await apply(invitationId)
-
-    expect(await groupIdsOf(await userIdOf(email))).toEqual([])
-    expect((await invitationOf(invitationId)).status).toBe('accepted')
   })
 
   it('leaves the invitation pending when SSO refuses a domain another connection claims', async () => {

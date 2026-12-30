@@ -24,10 +24,6 @@ describe('recovery-phrase pending flag', () => {
     localStorage.removeItem(storageKey)
   })
 
-  it('is false by default', () => {
-    expect(isRecoveryPhrasePending()).toBe(false)
-  })
-
   it('marks and clears', () => {
     markRecoveryPhrasePending()
     expect(isRecoveryPhrasePending()).toBe(true)

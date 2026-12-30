@@ -613,19 +613,6 @@ describe('runTuiRepl', () => {
     await running
   })
 
-  test('a cancelled /compact reports that the conversation is unchanged', async () => {
-    const terminal = new MemoryTerminal()
-    const running = runHarnessTui(terminal, tuiHarness({ compact: async () => null }).harness)
-    await settleTuiSetup()
-
-    terminal.send('/compact')
-    terminal.send('\r')
-    await terminal.waitForOutput(compactionCancelledText)
-
-    terminal.send('\x04')
-    await running
-  })
-
   /** A harness whose `/compact` settles only when Esc aborts it, the way the real runtime does. */
   const abortableCompactHarness = (onAbort: () => Promise<CompactionCheckpoint | null>) => {
     const compactStarted = Promise.withResolvers<void>()

@@ -297,42 +297,6 @@ describe('Prompts DAL', () => {
       }
     })
 
-    it('after reset, modification detection works correctly', async () => {
-      const db = getDb()
-      const defaultAutomation = defaultAutomations[0]
-
-      // Modify
-      await db.update(promptsTable).set({ title: 'Modified' }).where(eq(promptsTable.id, defaultAutomation.id))
-
-      // Verify detected as modified
-      let automation = (await db
-        .select()
-        .from(promptsTable)
-        .where(eq(promptsTable.id, defaultAutomation.id))
-        .get()) as Prompt
-      expect(automation).toBeDefined()
-      if (automation) {
-        const currentHash = hashPrompt(automation)
-        expect(currentHash).not.toBe(automation.defaultHash)
-      }
-
-      // Reset
-      await resetAutomationToDefault(getDb(), defaultAutomation.id, defaultAutomation)
-
-      // Verify no longer detected as modified
-      automation = (await db
-        .select()
-        .from(promptsTable)
-        .where(eq(promptsTable.id, defaultAutomation.id))
-        .get()) as Prompt
-      expect(automation).toBeDefined()
-      if (automation) {
-        const currentHash = hashPrompt(automation)
-        expect(automation.defaultHash).toBeDefined()
-        expect(currentHash).toBe(automation.defaultHash!)
-      }
-    })
-
     it('refreshes a stale defaultHash (e.g. from a previous hashPrompt formula)', async () => {
       const db = getDb()
       const defaultAutomation = defaultAutomations[0]

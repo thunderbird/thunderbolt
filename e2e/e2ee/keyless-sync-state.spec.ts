@@ -81,60 +81,54 @@ test.describe.serial('sync state on a device that holds no keys', () => {
   })
 })
 
-test.describe.serial('session expiry on a device that lost its keys', () => {
-  test('prompts sign-in when the canary probe is rejected before the app has mounted', async ({ page }) => {
-    test.setTimeout(240_000)
+/** Let the app finish binding only after the browser receives the rejection. */
+const reloadWithExpiredSession = async (page: Page) => {
+  const probe = '**/v1/encryption/canary'
+  const binding = '**/v1/devices/me/bind-challenge'
+  // Reject only the first probe. A later 401 could hide a missed notification.
+  await page.route(probe, (route) => route.fulfill({ status: 401, json: { error: 'Unauthorized' } }), { times: 1 })
+  const resume = Promise.withResolvers<void>()
+  await page.route(binding, async (route) => {
+    await resume.promise
+    await route.continue()
+  })
+  try {
+    const [response] = await Promise.all([
+      page.waitForResponse(probe, { timeout: 15_000 }),
+      page.waitForRequest(binding, { timeout: 15_000 }),
+      page.reload(),
+    ])
+    expect(response.status()).toBe(401)
+    await response.finished()
+  } finally {
+    resume.resolve()
+  }
+}
 
+test.describe('session expiry on a device that lost its keys', () => {
+  test.beforeEach(async ({ page }) => {
     const email = createE2eeEmail()
     await loginViaConsumerOtp(page, email)
     await waitForUserId(email)
     await completeFirstDeviceSetup(page)
-    // Lose the account key and the wrapped DEKs but keep the device key pair: boot then binds the session
-    // before it renders, which gives this spec a request to hold.
-    await deleteKeyRecords(page, { startsWith: ['thunderbolt_dek_'], equals: ['thunderbolt_ak'] })
 
-    // The session is dead as far as the server is concerned, but only the boot probe is told so: the
-    // app's later canary reads would raise the sign-in prompt themselves and hide the lost event.
-    // The probe is answered at once while the app is still starting, so the rejection arrives before
-    // anything has mounted to listen for it.
-    let canaryProbes = 0
-    await page.route('**/v1/encryption/canary', async (route) => {
-      canaryProbes += 1
-      if (canaryProbes > 1) {
-        await route.continue()
-        return
-      }
-      await route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Unauthorized' }),
-      })
-    })
-    await page.route('**/v1/devices/me/bind-challenge', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 4_000))
-      await route.continue()
-    })
+    // A blank page at the same URL keeps storage available and stops background requests from taking the 401.
+    await page.route(page.url(), (route) => route.fulfill({ body: '<!doctype html>' }), { times: 1 })
     await page.reload()
 
-    await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
-    await expect(page.getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })).toBeVisible({
-      timeout: 20_000,
-    })
+    // Keep the device key pair so the app still binds the session on startup.
+    await deleteKeyRecords(page, { startsWith: ['thunderbolt_dek_'], equals: ['thunderbolt_ak'] })
+  })
+
+  test('prompts sign-in when the canary probe is rejected before the app has mounted', async ({ page }) => {
+    await reloadWithExpiredSession(page)
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: 'Your session ended', exact: true })).toBeVisible()
   })
 
   test('prompts sign-in when the rejection arrives while the cached session is expired and the slot is unbound', async ({
     page,
   }) => {
-    test.setTimeout(240_000)
-
-    const email = createE2eeEmail()
-    await loginViaConsumerOtp(page, email)
-    await waitForUserId(email)
-    await completeFirstDeviceSetup(page)
-    await deleteKeyRecords(page, { startsWith: ['thunderbolt_dek_'], equals: ['thunderbolt_ak'] })
-
-    // A cached session past its expiry cannot stand in for `/get-session`, so the reloaded tab opens its
-    // account's slot `unbound` and renders nothing but the waiting screen until the server answers.
     const expired = await page.evaluate(() => {
       const key = 'thunderbolt_session_cache'
       const cached = JSON.parse(localStorage.getItem(key) ?? 'null') as { session?: { expiresAt?: string } } | null
@@ -147,34 +141,15 @@ test.describe.serial('session expiry on a device that lost its keys', () => {
     })
     expect(expired, 'the signed-in device had no cached session to expire').toBe(true)
 
-    let canaryProbes = 0
-    await page.route('**/v1/encryption/canary', async (route) => {
-      canaryProbes += 1
-      if (canaryProbes > 1) {
-        await route.continue()
-        return
-      }
-      await route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Unauthorized' }),
-      })
-    })
-    // The probe is rejected before the app mounts, and the session answer arrives after the listener
-    // has handled it, so the handler runs while no modal provider exists to receive its request.
-    await page.route('**/v1/devices/me/bind-challenge', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 4_000))
-      await route.continue()
-    })
+    // The lookup must finish after the app records the expiry and before the sign-in form can open.
     await page.route('**/api/auth/get-session*', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 10_000))
+      await page.waitForFunction(() => localStorage.getItem('thunderbolt_session_ended') !== null)
       await route.continue()
     })
-    await page.reload()
-
-    await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
-    // Without the modal provider the request for it is lost, but the cleared token still leaves the
-    // signed-out app on its sign-in screen, which says the session ended, so the user is asked to sign in either way.
-    await expect(page.getByText('Your session ended').first()).toBeVisible({ timeout: 40_000 })
+    await reloadWithExpiredSession(page)
+    await expect(page.getByRole('heading', { name: 'Your session ended', exact: true })).toBeVisible({
+      timeout: 40_000,
+    })
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible()
   })
 })

@@ -107,30 +107,6 @@ describe('useChatScrollHandler', () => {
     }
   }
 
-  describe('initialization', () => {
-    it('should return all required refs and handlers', () => {
-      const { mockUseAutoScroll } = createMockUseAutoScroll()
-      const mockUseChat = createMockUseChat('idle')
-      const mockUseCurrentChatSession = createMockUseCurrentChatSession()
-
-      const { result } = renderHook(() =>
-        useChatScrollHandler({
-          useAutoScroll: mockUseAutoScroll,
-          useChat: mockUseChat,
-          useCurrentChatSession: mockUseCurrentChatSession,
-        }),
-      )
-
-      expect(result.current).toHaveProperty('scrollContainerRef')
-      expect(result.current).toHaveProperty('scrollTargetRef')
-      expect(result.current).toHaveProperty('isAtBottom')
-      expect(result.current).toHaveProperty('scrollToBottom')
-      expect(result.current).toHaveProperty('scrollToBottomAndActivate')
-      expect(result.current).toHaveProperty('scrollToMessage')
-      expect(result.current).toHaveProperty('scrollHandlers')
-    })
-  })
-
   describe('scrollToMessage', () => {
     it('pins the target message near the top via scrollToElement (smooth, programmatic)', () => {
       const { mockUseAutoScroll, mockScrollToElement } = createMockUseAutoScroll()
@@ -310,35 +286,6 @@ describe('useChatScrollHandler', () => {
     })
 
     describe('streaming start trigger', () => {
-      it('does not scroll on submitted to streaming transition (viewport positioning handles this)', () => {
-        // With viewport positioning, scrolling on submitted→streaming was removed
-        // The scroll now happens on submit, not on streaming start
-        const { mockUseAutoScroll, mockScrollToBottom } = createMockUseAutoScroll()
-        const mockUseCurrentChatSession = createMockUseCurrentChatSession()
-
-        const { rerender } = renderHook(
-          ({ status }) =>
-            useChatScrollHandler({
-              useAutoScroll: mockUseAutoScroll,
-              useChat: createMockUseChat(status),
-              useCurrentChatSession: mockUseCurrentChatSession,
-            }),
-          {
-            initialProps: { status: 'submitted' },
-          },
-        )
-
-        mockScrollToBottom.mockClear()
-
-        // Change from submitted to streaming
-        act(() => {
-          rerender({ status: 'streaming' })
-        })
-
-        // No scroll on this transition - viewport was already positioned on submit
-        expect(mockScrollToBottom).not.toHaveBeenCalled()
-      })
-
       it('does not scroll when transitioning to streaming from non-submitted status', () => {
         const { mockUseAutoScroll, mockScrollToBottom } = createMockUseAutoScroll()
         const mockUseCurrentChatSession = createMockUseCurrentChatSession()
@@ -567,23 +514,6 @@ describe('useChatScrollHandler', () => {
       })
 
       // Should NOT scroll on subsequent tokens
-      expect(mockScrollToBottom).not.toHaveBeenCalled()
-    })
-
-    it('does not crash when messages array is empty during streaming', () => {
-      const { mockUseAutoScroll, mockScrollToBottom } = createMockUseAutoScroll()
-      const mockUseCurrentChatSession = createMockUseCurrentChatSession()
-
-      expect(() => {
-        renderHook(() =>
-          useChatScrollHandler({
-            useAutoScroll: mockUseAutoScroll,
-            useChat: createMockUseChat('streaming', []),
-            useCurrentChatSession: mockUseCurrentChatSession,
-          }),
-        )
-      }).not.toThrow()
-
       expect(mockScrollToBottom).not.toHaveBeenCalled()
     })
 

@@ -179,35 +179,4 @@ describe('useIntegrationStatus', () => {
       expect(result.current.data?.microsoftEmail).toBe('user@outlook.com')
     })
   })
-
-  describe('Query behavior', () => {
-    it('should return null data when query is loading', () => {
-      const { result } = renderHook(() => useIntegrationStatus(), {
-        wrapper: createQueryTestWrapper(),
-      })
-
-      expect(result.current.data).toBeNull()
-      expect(result.current.isLoading).toBe(true)
-    })
-
-    it('should handle query completion successfully', async () => {
-      const { result } = renderHook(() => useIntegrationStatus(), {
-        wrapper: createQueryTestWrapper({
-          defaultOptions: {
-            queries: {
-              retry: false,
-            },
-          },
-        }),
-      })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(result.current.isLoading).toBe(false)
-      expect(result.current.data).toBeDefined()
-      expect(result.current.error).toBeNull()
-    })
-  })
 })

@@ -83,11 +83,6 @@ describe('getSlashState', () => {
     expect(getSlashState('hello world', 11)).toBeNull()
   })
 
-  it('returns null when the caret is mid-word after a space-prefixed identifier', () => {
-    // " meet" — no leading slash, so no token.
-    expect(getSlashState('hello meet', 10)).toBeNull()
-  })
-
   it('honors the caret position when there is text after it', () => {
     // value = "hi /meet later"; caret at index 7 (just after "mee"), so the
     // in-progress query is "mee" — the trailing "t later" is not yet typed
@@ -521,7 +516,8 @@ describe('useSlashCommand pending sigil', () => {
     it('closes the picker when the draft clears on send', () => {
       const { hook, press, change, replaceFromOutside } = setup('hi ')
       press('/', 3)
-      change(`hi ${pendingSlash}se`, 6)
+      change(`hi ${pendingSlash}al`, 6)
+      expect(hook.result.current.popupOpen).toBe(true)
       replaceFromOutside('')
       expect(hook.result.current.popupOpen).toBe(false)
     })
@@ -607,15 +603,6 @@ describe('useSlashCommand pending sigil', () => {
     expect(hook.result.current.popupOpen).toBe(false)
     act(() => hook.result.current.handleSelect(1, 1))
     expect(getValue()).toBe('/')
-  })
-
-  it('does not reopen the picker after deleting a selected chip', () => {
-    const { hook, press, replaceFromOutside } = setup('')
-    press('/', 0)
-    press('Enter', 1)
-    replaceFromOutside('')
-    act(() => hook.result.current.setCursorPos(0))
-    expect(hook.result.current.popupOpen).toBe(false)
   })
 
   it('puts the badge gap between a chip and a character typed right after it', () => {

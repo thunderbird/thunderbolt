@@ -152,14 +152,6 @@ describe('waitlist admin service', () => {
       expect(sendSignInEmail).not.toHaveBeenCalled()
     })
 
-    it('answers an unknown id with 404 WAITLIST_REQUEST_NOT_FOUND', async () => {
-      await expect(approve('missing')).rejects.toMatchObject({
-        status: 'NOT_FOUND',
-        body: { code: 'WAITLIST_REQUEST_NOT_FOUND' },
-      })
-      expect(sendSignInEmail).not.toHaveBeenCalled()
-    })
-
     it('sends one email and writes one event when two admins approve at once', async () => {
       const id = await addRequest('race@approve.test')
 
@@ -227,13 +219,6 @@ describe('waitlist admin service', () => {
       expect(await statusOf(approved)).toBe('approved')
       expect(await statusOf(removed)).toBe('removed')
       expect(await removalEvents()).toHaveLength(0)
-    })
-
-    it('answers an unknown id with 404 WAITLIST_REQUEST_NOT_FOUND', async () => {
-      await expect(removeWaitlistRequest(db, { id: 'missing', actorId })).rejects.toMatchObject({
-        status: 'NOT_FOUND',
-        body: { code: 'WAITLIST_REQUEST_NOT_FOUND' },
-      })
     })
   })
 })

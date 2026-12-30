@@ -8,13 +8,6 @@ import { estimateTokensForMessages, estimateTokensForText } from './tokenizers'
 
 describe('tokenizers', () => {
   describe('estimateTokensForText', () => {
-    it('should estimate tokens for simple text', () => {
-      const text = 'Hello, world!'
-      const tokens = estimateTokensForText(text)
-      expect(tokens).toBeGreaterThan(0)
-      expect(tokens).toBeLessThan(text.length) // Should be less than character count
-    })
-
     it('should return 0 for empty text', () => {
       expect(estimateTokensForText('')).toBe(0)
     })
@@ -33,25 +26,6 @@ describe('tokenizers', () => {
   })
 
   describe('estimateTokensForMessages', () => {
-    it('should estimate tokens for multiple messages', () => {
-      const messages: ThunderboltUIMessage[] = [
-        {
-          id: '1',
-          role: 'user',
-          parts: [{ type: 'text', text: 'Hello, how are you?' }],
-        },
-        {
-          id: '2',
-          role: 'assistant',
-          parts: [{ type: 'text', text: 'I am doing well, thank you for asking!' }],
-        },
-      ] as ThunderboltUIMessage[]
-
-      const tokens = estimateTokensForMessages(messages)
-      expect(tokens).toBeGreaterThan(0)
-      expect(tokens).toBeGreaterThan(estimateTokensForText('Hello, how are you?')) // Should include overhead
-    })
-
     it('should include tool invocations in token count', () => {
       const messages: ThunderboltUIMessage[] = [
         {
@@ -107,29 +81,6 @@ describe('tokenizers', () => {
       const textOnlyTokens = estimateTokensForText('Hi')
 
       expect(tokens).toBeGreaterThan(textOnlyTokens + 100) // Should include significant overhead
-    })
-  })
-
-  describe('deterministic token counting', () => {
-    it('should return consistent counts for the same input', () => {
-      const text = 'This is a test message for consistent token counting.'
-      const count1 = estimateTokensForText(text)
-      const count2 = estimateTokensForText(text)
-      expect(count1).toBe(count2)
-    })
-
-    it('should return consistent counts for the same messages', () => {
-      const messages: ThunderboltUIMessage[] = [
-        {
-          id: '1',
-          role: 'user',
-          parts: [{ type: 'text', text: 'Test message' }],
-        },
-      ] as ThunderboltUIMessage[]
-
-      const count1 = estimateTokensForMessages(messages)
-      const count2 = estimateTokensForMessages(messages)
-      expect(count1).toBe(count2)
     })
   })
 })

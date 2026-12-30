@@ -21,17 +21,6 @@ const Harness = ({
 }
 
 describe('useLongPress', () => {
-  it('fires after a sustained touch', () => {
-    const onLongPress = mock(() => {})
-    render(<Harness onLongPress={onLongPress} />)
-    const target = screen.getByText('Long-press target')
-
-    fireEvent.touchStart(target, { touches: [{ clientX: 10, clientY: 10 }] })
-    act(() => getClock().tick(500))
-
-    expect(onLongPress).toHaveBeenCalledTimes(1)
-  })
-
   it('reports the active touch before the native long-press callout can open', () => {
     const onLongPress = mock(() => {})
     const onPressChange = mock(() => {})

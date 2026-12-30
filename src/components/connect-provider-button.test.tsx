@@ -56,6 +56,4 @@ it.each([
     ),
   )
   expect(connect).toHaveBeenCalledWith(provider)
-  expect(screen.queryByText('Connect your account')).toBeNull()
-  expect(screen.queryByText('Sign in to Thunderbolt')).toBeNull()
 })

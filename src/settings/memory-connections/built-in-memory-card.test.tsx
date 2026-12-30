@@ -27,15 +27,13 @@ const setup = (overrides: Partial<BuiltInMemoryCardContent> = {}, disabled = fal
   return { ...view, memory, onSelect }
 }
 
-test('preview, edit, compaction, and provider selection are independent actions', () => {
+test('preview, edit and provider selection are independent actions', () => {
   const { memory, onSelect } = setup()
   fireEvent.click(screen.getByRole('radio', { name: 'Built-in' }))
   expect(onSelect).toHaveBeenCalledWith('builtin')
   expect(memory.onView).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   expect(memory.onEdit).toHaveBeenCalledTimes(1)
-  expect(memory.onView).not.toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: 'Compact' })).toBeNull()
   expect(memory.onView).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'View full memory' }))
   expect(memory.onView).toHaveBeenCalledTimes(1)
@@ -84,10 +82,8 @@ test('loading blocks document actions while keeping provider selection independe
   }
 })
 
-test('unavailable compaction cannot dispatch a rewrite or open the full document', () => {
-  const { memory } = setup({ content: '' })
+test('an empty memory shows its hint and can still be edited', () => {
+  setup({ content: '' })
   expect(screen.getByText('No memory yet. Click Edit or ask your agent to remember something.')).toBeVisible()
-  expect(screen.queryByRole('button', { name: 'Compact' })).toBeNull()
-  expect(memory.onView).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled()
 })

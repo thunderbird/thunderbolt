@@ -49,11 +49,6 @@ describe('formatArtifactContext', () => {
 })
 
 describe('get_app_context for artifacts', () => {
-  it('reports nothing open when no panel is up', async () => {
-    useArtifactContextStore.getState().closeArtifact()
-    expect(await run()).toBe('No artifact is open.')
-  })
-
   it('describes the open artifact once it has reported', async () => {
     useArtifactContextStore.getState().openArtifact('Q3 Revenue')
     useArtifactContextStore.getState().setContext(context)

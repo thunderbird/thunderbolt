@@ -13,7 +13,6 @@ test.each(['/chats/new', '/chats/thread-1?project=work#latest', '/settings/searc
 )
 test.each([
   42,
-  {},
   undefined,
   null,
   'https://evil.example',

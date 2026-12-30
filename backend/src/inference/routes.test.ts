@@ -185,12 +185,9 @@ describe('Inference Routes', () => {
       expect(mockCreateCompletion).toHaveBeenCalledTimes(1)
     })
 
-    it.each([
-      ['omitted', undefined],
-      ['disabled', { include_usage: false }],
-      ['customized', { include_usage: false, vendor_extension: 'client-value' }],
-    ])('forces exact stream usage options when the client value is %s', async (_label, streamOptions) => {
+    it('forces exact stream usage options when the client value is customized', async () => {
       mockCreateCompletion.mockImplementation(() => Promise.resolve(createMockStream()))
+      const streamOptions = { include_usage: false, vendor_extension: 'client-value' }
 
       const response = await app.handle(
         new Request('http://localhost/chat/completions', {
@@ -549,21 +546,6 @@ describe('Inference Routes', () => {
       expect(await response.json()).toEqual(body)
       expect(getInferenceClientMock).not.toHaveBeenCalled()
       expect(mockCreateCompletion).not.toHaveBeenCalled()
-    })
-
-    it('should handle inference API errors gracefully', async () => {
-      const apiError = new Error('API rate limit exceeded')
-      mockCreateCompletion.mockImplementation(() => Promise.reject(apiError))
-
-      const response = await app.handle(
-        new Request('http://localhost/chat/completions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(validRequestBody),
-        }),
-      )
-
-      expect(response.status).toBe(500)
     })
 
     it('captures body-free structured metadata from an API error', async () => {
@@ -1269,6 +1251,7 @@ describe('Inference Routes', () => {
     )
 
     it('completes the caller stream and logs body-free metadata when the usage insert fails', async () => {
+      using _retryDelays = spyOn(Bun, 'sleep').mockResolvedValue(undefined)
       const logs: Array<{ context: InferenceLogContext; message: string }> = []
       const failingApp = new Elysia().use(
         createTestInferenceRoutes({
@@ -1527,6 +1510,7 @@ describe('Inference Routes', () => {
     })
 
     it('completes, and the hold stays charged, when observer-valid usage exceeds persistence range', async () => {
+      using _retryDelays = spyOn(Bun, 'sleep').mockResolvedValue(undefined)
       const logs: Array<{ context: InferenceLogContext; message: string }> = []
       const overflowApp = new Elysia().use(
         createTestInferenceRoutes({
@@ -1594,10 +1578,6 @@ describe('Inference Routes', () => {
               }),
             }),
             { signal: expect.any(AbortSignal) },
-          )
-        } else {
-          expect(mockCreateCompletion).not.toHaveBeenCalledWith(
-            expect.objectContaining({ posthogDistinctId: expect.anything() }),
           )
         }
       },

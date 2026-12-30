@@ -130,5 +130,5 @@ describe('POST /v1/audit/client-events', () => {
 
     expect((await report(mcpAdded)).status).toBe(429)
     expect(await reported()).toHaveLength(clientAuditEventBudget.max)
-  })
+  }, 60_000)
 })

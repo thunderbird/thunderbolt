@@ -68,11 +68,6 @@ describe('MoveChatToProjectPicker', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
-  it('offers removal only for a chat that is in a project', () => {
-    renderDialog('p1')
-    expect(screen.getByText('Remove from project')).toBeInTheDocument()
-  })
-
   it('hides removal for a chat with no project — there is nothing to remove it from', () => {
     renderDialog(null)
     expect(screen.queryByText('Remove from project')).not.toBeInTheDocument()

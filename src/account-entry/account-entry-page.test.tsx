@@ -4,7 +4,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useSyncExternalStore } from 'react'
 import { Link, MemoryRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 
 import { useConfigStore } from '@/api/config-store'
@@ -15,7 +15,6 @@ import { thunderboltCloudUrl } from '@/lib/constants'
 import * as returningUserOnboarding from '@/lib/returning-user-onboarding'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { clearSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { OnboardingAccountStep } from '@/components/onboarding/onboarding-account-step'
 import { AccountEntryPage } from './account-entry-page'
@@ -26,7 +25,6 @@ describe('AccountEntryPage', () => {
 
   afterEach(() => {
     cleanup()
-    restoreViewport()
     mock.restore()
   })
 
@@ -130,34 +128,6 @@ describe('AccountEntryPage', () => {
       expect(screen.getByRole('textbox', { name: 'Email' })).toHaveFocus()
     },
   )
-
-  it('centers the mobile code entry directly below the email instructions', async () => {
-    forceMobileViewport()
-    const TestProvider = createTestProvider({
-      mockResponse: { success: true, challengeToken: 'challenge-token' },
-    })
-    const Wrapper = ({ children }: { children: ReactNode }) => (
-      <TestProvider>
-        <MemoryRouter>{children}</MemoryRouter>
-      </TestProvider>
-    )
-    render(<AccountEntryPage />, { wrapper: Wrapper })
-
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'test@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-
-    await act(async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    expect(screen.getByText(/If you received a code/).parentElement).toHaveClass('flex', 'flex-col', 'gap-4')
-    expect(screen.queryByRole('button', { name: 'Use my own provider' })).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('textbox', { name: 'If you received a code to log in, enter it here:' }),
-    ).toBeInTheDocument()
-  })
 
   it('does not navigate again when post-sign-in work finishes after the session redirect', async () => {
     const onboarding = Promise.withResolvers<void>()

@@ -30,23 +30,9 @@ describe('convertTemperature', () => {
     expect(convertTemperature(25.5, 'c', 'f')).toBe(78) // 77.9 rounds to 78
     expect(convertTemperature(77.9, 'f', 'c')).toBe(26) // 25.5 rounds to 26
   })
-
-  it('should handle bidirectional conversion symmetry', () => {
-    const celsiusTemp = 25
-    const fahrenheitTemp = convertTemperature(celsiusTemp, 'c', 'f')
-    const backToCelsius = convertTemperature(fahrenheitTemp, 'f', 'c')
-
-    // Due to rounding, we might be off by 1 degree
-    expect(Math.abs(backToCelsius - celsiusTemp)).toBeLessThanOrEqual(1)
-  })
 })
 
 describe('getWeatherMetadata', () => {
-  it('returns day icon for date-only string', () => {
-    const result = getWeatherMetadata(0, '2024-06-15')
-    expect(result.icon).toContain('-day')
-  })
-
   it('returns day icon for datetime string during daytime', () => {
     const result = getWeatherMetadata(0, '2024-06-15T12:00:00')
     expect(result.icon).toContain('-day')

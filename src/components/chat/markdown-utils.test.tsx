@@ -449,16 +449,6 @@ describe('ExternalLinkDialogProvider — externalLinkBehavior routing', () => {
     useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', 'ask')
   })
 
-  test('ask: shows the confirmation dialog and does not open anything', () => {
-    useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', 'ask')
-    const windowOpen = stubWindowOpen()
-
-    fireEvent.click(renderLink())
-
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    expect(windowOpen).not.toHaveBeenCalled()
-  })
-
   test('browser: opens immediately with no dialog', async () => {
     useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', 'browser')
     const windowOpen = stubWindowOpen()

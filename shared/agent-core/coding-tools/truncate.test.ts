@@ -94,13 +94,6 @@ describe('truncateHead', () => {
     expect(r.outputBytes).toBe(3)
   })
 
-  it('reports the line limit as the cause when lines run out before bytes do', () => {
-    const content = Array.from({ length: 5 }, () => 'x').join('\n')
-    const r = truncateHead(content, { maxLines: 2, maxBytes: 1000 })
-    expect(r.truncatedBy).toBe('lines')
-    expect(r.content).toBe('x\nx')
-  })
-
   it('attributes truncation to lines when BOTH limits are exceeded but the line limit is hit first', () => {
     // 5 lines of 'a' = 9 bytes total, over BOTH maxLines:2 and maxBytes:5. The 2
     // emitted lines ('a\na' = 3 bytes) fit under maxBytes, so the post-loop

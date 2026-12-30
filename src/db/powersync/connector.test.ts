@@ -435,7 +435,7 @@ describe('ThunderboltConnector', () => {
     await clearAllKeys()
     fetchMock.mockImplementation(async () => {
       clearAuthToken()
-      return Response.json({ error: 'Encryption not set up' }, { status: 404 })
+      return Response.json({ error: 'Unauthorized' }, { status: 401 })
     })
     const connector = new ThunderboltConnector(backendUrl, createFetchStub(fetchMock))
 

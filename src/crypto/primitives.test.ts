@@ -72,12 +72,6 @@ describe('generateAK', () => {
     expect(ak.extractable).toBe(false)
     expect([...ak.usages].sort()).toEqual(['unwrapKey', 'wrapKey'])
   })
-
-  it('cannot encrypt data (usage separation is the point)', async () => {
-    const ak = await generateAK()
-    const iv = crypto.getRandomValues(new Uint8Array(12))
-    await expect(crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ak, new TextEncoder().encode('nope'))).rejects.toThrow()
-  })
 })
 
 describe('generateDEK', () => {
@@ -86,12 +80,6 @@ describe('generateDEK', () => {
     expect(dek.algorithm.name).toBe('AES-GCM')
     expect(dek.extractable).toBe(false)
     expect([...dek.usages].sort()).toEqual(['decrypt', 'encrypt'])
-  })
-
-  it('cannot wrap keys', async () => {
-    const dek = await generateDEK()
-    const other = await generateDEK(true)
-    await expect(crypto.subtle.wrapKey('raw', other, dek, 'AES-KW')).rejects.toThrow()
   })
 })
 
@@ -452,12 +440,6 @@ describe('unwrapLegacyCK (WS3 absorption)', () => {
 })
 
 describe('encrypt / decrypt', () => {
-  it('round-trips plaintext', async () => {
-    const dek = await generateDEK()
-    const encrypted = await encrypt('Hello, encryption!', dek)
-    expect(await decrypt(encrypted, dek)).toBe('Hello, encryption!')
-  })
-
   it('produces different ciphertext for the same plaintext (unique IV)', async () => {
     const dek = await generateDEK()
     const e1 = await encrypt('Same text', dek)

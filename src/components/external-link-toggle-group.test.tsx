@@ -16,7 +16,6 @@ import { ExternalLinkToggleGroup, getBehaviorOptions } from './external-link-tog
 type PlatformDeps = NonNullable<Parameters<typeof getBehaviorOptions>[0]>
 const web: PlatformDeps = { canUseBrowserPanel: () => false, isTauri: () => false }
 const tauriDesktop: PlatformDeps = { canUseBrowserPanel: () => true, isTauri: () => true }
-const tauriMobile: PlatformDeps = { canUseBrowserPanel: () => false, isTauri: () => true }
 
 // Options hold `msg` descriptors, so resolve through i18n rather than reading `.label`.
 const labels = (deps: typeof web) => getBehaviorOptions(deps).map((option) => i18n._(option.label))
@@ -32,12 +31,6 @@ describe('getBehaviorOptions', () => {
 
   it('offers all three on desktop, with the external option named Browser', () => {
     expect(labels(tauriDesktop)).toEqual(['Ask', 'Sidebar', 'Browser'])
-  })
-
-  it('names the external option Browser on Tauri mobile but still omits Sidebar', () => {
-    // The label and the Sidebar gate come from two different predicates; this is the
-    // combination where conflating them would show a Sidebar option that cannot work.
-    expect(labels(tauriMobile)).toEqual(['Ask', 'Browser'])
   })
 
   it('gives the external option a whole-sentence aria-label per platform', () => {

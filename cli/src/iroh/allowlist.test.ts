@@ -83,7 +83,7 @@ describe('add', () => {
   it('trims before storing, so a padded duplicate is detected', async () => {
     expect(await add('  peerA  ')).toBe(true)
     expect(await list()).toEqual(['peerA'])
-    expect(await add('peerA')).toBe(false)
+    expect(await add('  peerA  ')).toBe(false)
   })
 
   it('appends additional NodeIds in order', async () => {

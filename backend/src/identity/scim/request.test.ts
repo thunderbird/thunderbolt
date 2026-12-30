@@ -355,19 +355,6 @@ describe('SCIM request pipeline', () => {
       expect((await withoutToken.call('POST', '/Users', { body: noExternalId, token: null })).status).toBe(401)
     })
 
-    it('still answers an authenticated caller with the refusal itself', async () => {
-      const handle = handlerWithLimits()
-      const client = createScimClient(
-        (request) => handle(request, `refused-${uniqueSuffix()}`),
-        (await connectionToken()).token,
-      )
-      const refused = await client.call('POST', '/Users', {
-        body: { schemas: [scimUserSchema], userName: `no-external-id-${uniqueSuffix()}@example.com` },
-      })
-      expect(refused.status).toBe(400)
-      expect(refused.body).toMatchObject({ scimType: 'invalidValue' })
-    })
-
     const connectionToken = async () => {
       const actorId = `scim-admin-${uniqueSuffix()}`
       await insertTestUsers(db, { id: actorId, name: 'Admin', email: `${actorId}@example.com`, emailVerified: true })

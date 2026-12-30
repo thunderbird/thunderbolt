@@ -10,7 +10,7 @@ import { MCPProvider, type MCPClient } from '@/lib/mcp-provider'
 import type { MCPTransportType } from '@/lib/mcp-transport'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import '@testing-library/jest-dom'
-import { cleanup, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import type { ReactNode } from 'react'
@@ -134,7 +134,7 @@ describe('useMcpSync while a connect is pending', () => {
     cleanup()
   })
 
-  it('removes an org server dropped while an earlier reconcile was still adding it', async () => {
+  it('removes an org server at once while an earlier reconcile waits on another connect', async () => {
     const gate = Promise.withResolvers<void>()
     const slowClient = mock(async (id: string): Promise<MCPClient> => {
       if (id === 'mine') {
@@ -154,18 +154,16 @@ describe('useMcpSync while a connect is pending', () => {
     })
     await getDb().insert(orgMcpServersTable).values(orgRow)
     const { triggerChange } = renderWithReactivity(<Probe />, { tables, wrapper: SlowWrapper })
-    // The first reconcile is held in the member server's connect, before it reaches the org one.
-    await waitForElement(() => screen.queryByText('mine:member'))
-    await waitForElement(() => (slowClient.mock.calls.length === 1 ? document.body : null))
+    // Both servers are added at once, then the member server's connect holds the first reconcile open.
+    await waitForElement(() => screen.queryByText('org-1:org:true'))
 
     await getDb().delete(orgMcpServersTable)
     triggerChange(['org_mcp_servers'])
-    await waitForElement(() => null, 200)
-    gate.resolve()
-
-    // The first run, resumed, added the org server: the second must take it away again.
-    await waitForElement(() => (slowClient.mock.calls.some(([id]) => id === 'org-1') ? document.body : null))
     await waitForElement(() => (screen.queryByText('org-1:org:true') ? null : document.body))
+    expect(screen.queryByText('org-1:org:true')).not.toBeInTheDocument()
+
+    // The first run resumes with a list that still names the org server, and must not bring it back.
+    await act(async () => gate.resolve())
     expect(screen.queryByText('org-1:org:true')).not.toBeInTheDocument()
     expect(screen.getByText('mine:member')).toBeInTheDocument()
   })
@@ -195,16 +193,19 @@ describe('useMcpSync while a connect is pending', () => {
       url: 'https://off.example.com/mcp',
       enabled: 0,
     })
-    const { triggerChange } = renderWithReactivity(<Probe />, { tables, wrapper: SlowWrapper })
-    // The first run is held in the first server's connect, before it adds the disabled one.
+    const StoredState = () => {
+      const { dbServers } = useMcpSync()
+      return <span>{dbServers.find((server) => server.id === 'off')?.enabled ? 'Enabled' : 'Disabled'}</span>
+    }
+    const { triggerChange } = renderWithReactivity(<StoredState />, { tables, wrapper: SlowWrapper })
     await waitForElement(() => (slowClient.mock.calls.length === 1 ? document.body : null))
 
     await getDb().update(mcpServersTable).set({ enabled: 1 }).where(eq(mcpServersTable.id, 'off'))
     triggerChange(['mcp_servers'])
-    await waitForElement(() => null, 200)
+    await waitForElement(() => screen.queryByText('Enabled'))
     gate.resolve()
 
-    // The first run adds it disabled; the second must find it, though no render shows it yet, and enable it.
+    // The queued update must reach the provider once the first connection completes.
     await waitForElement(() => (slowClient.mock.calls.some(([id]) => id === 'off') ? document.body : null))
     expect(slowClient.mock.calls.map(([id]) => id)).toContain('off')
   })

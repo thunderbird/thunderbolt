@@ -262,13 +262,16 @@ describe('updateProject error surface', () => {
   it('records updatedAt on every project edit', async () => {
     const db = getDb()
     const project = await createProject(db, { name: 'A' })
+    // The fake clock is frozen, so create and update write the same timestamp. Backdate the row to prove that the edit
+    // writes updatedAt.
+    await db
+      .update(projectsTable)
+      .set({ updatedAt: '2000-01-01T00:00:00.000Z' })
+      .where(eq(projectsTable.id, project.id))
     await updateProject(db, project.id, { name: 'B' })
     const updated = await getProject(db, project.id)
     expect(updated?.name).toBe('B')
-    // Not asserting the value *changed*: this suite runs on frozen fake timers, so
-    // two writes in one test share an instant. What matters is that the column is
-    // always written.
-    expect(updated?.updatedAt).toBeTruthy()
+    expect(updated?.updatedAt).not.toBe('2000-01-01T00:00:00.000Z')
   })
 
   it('caps instructions on create as well as on update', async () => {

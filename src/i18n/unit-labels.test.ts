@@ -76,11 +76,6 @@ describe('timeFormat', () => {
     expect(getUnitLabels('ja').timeFormat('12h')).toBe('午後1:30')
     expect(getUnitLabels('de').timeFormat('24h')).toBe('13:30')
   })
-
-  test('picks an hour the two formats disagree on', () => {
-    const labels = getUnitLabels('en')
-    expect(labels.timeFormat('12h')).not.toBe(labels.timeFormat('24h'))
-  })
 })
 
 describe('getUnitLabels', () => {

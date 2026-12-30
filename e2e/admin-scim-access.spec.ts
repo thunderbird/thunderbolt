@@ -13,7 +13,6 @@ import {
   choosePanelAction,
   panelMenu,
   openMember,
-  otpCooldownMs,
   requestEmailCodeSignIn,
   retireConnection,
   signInByEmailCode,
@@ -30,21 +29,13 @@ test.afterEach(async ({ adminApi }) => {
 })
 
 /**
- * Ask for an email code on the fallback page and enter it, waiting out the code cooldown once.
+ * Ask for an email code on the fallback page and enter it.
  * Resolves to the error code the sign-in answered with, or null when it signed in.
  */
 const submitEmailCode = async (page: Page, email: string) => {
   await page.goto('/sign-in/email-code')
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
-  const requestCode = async () => {
-    const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/v1/waitlist/join')
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    return (await response).status()
-  }
-  if ((await requestCode()) === 429) {
-    await page.waitForTimeout(otpCooldownMs)
-    expect(await requestCode()).toBe(200)
-  }
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   const codeInput = page.locator('input[autocomplete="one-time-code"]')
   await expect(codeInput).toBeVisible()
   const signIn = page.waitForResponse((res) => new URL(res.url()).pathname === '/v1/api/auth/sign-in/email-otp')

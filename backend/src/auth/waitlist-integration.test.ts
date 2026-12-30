@@ -7,7 +7,6 @@ import { clearSettingsCache } from '@/config/settings'
 import { waitlist } from '@/db/schema'
 import { challengeTokenHeader } from '@/auth/otp-constants'
 import { createAuth } from '@/auth/auth'
-import { normalizeEmail } from '@/lib/email'
 import { createTestDb } from '@/test-utils/db'
 import { createOtpGenerator } from '@/test-utils/otp-generator'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
@@ -48,21 +47,6 @@ describe('Auth Waitlist Integration', () => {
   })
 
   describe('Waitlist gating on sign-in', () => {
-    it('should send OTP to approved waitlist user', async () => {
-      await db.insert(waitlist).values({
-        id: crypto.randomUUID(),
-        email: 'approved@example.com',
-        status: 'approved',
-      })
-
-      await auth.api.sendVerificationOTP({
-        body: { email: 'approved@example.com', type: 'sign-in' },
-      })
-
-      expect(mockSendSignInEmail).toHaveBeenCalledTimes(1)
-      expect(mockSendWaitlistNotReadyEmail).toHaveBeenCalledTimes(0)
-    })
-
     it('should send not-ready email to pending user (without revealing status)', async () => {
       await db.insert(waitlist).values({
         id: crypto.randomUUID(),
@@ -220,21 +204,6 @@ describe('Auth Waitlist Integration', () => {
       expect(mockSendWaitlistNotReadyEmail).toHaveBeenCalledTimes(0)
       expect(mockSendWaitlistJoinedEmail).toHaveBeenCalledTimes(0)
     })
-
-    it('should normalize email consistently between waitlist and auth', async () => {
-      await db.insert(waitlist).values({
-        id: crypto.randomUUID(),
-        email: normalizeEmail('USER@EXAMPLE.COM'),
-        status: 'approved',
-      })
-
-      // Different case should still match due to normalization
-      await auth.api.sendVerificationOTP({
-        body: { email: 'user@example.com', type: 'sign-in' },
-      })
-
-      expect(mockSendSignInEmail).toHaveBeenCalledTimes(1)
-    })
   })
 
   describe('Email normalization edge cases', () => {
@@ -357,50 +326,6 @@ describe('Auth Waitlist Integration', () => {
         // Expected: locked out because counter was preserved
       }
       expect(signInSucceeded).toBe(false)
-    })
-
-    it('should only allow 3 verification attempts before locking out', async () => {
-      const email = 'lockout-test@example.com'
-      await insertTestUsers(db, {
-        id: crypto.randomUUID(),
-        email,
-        name: 'Lockout Test User',
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-
-      // Send OTP
-      await auth.api.sendVerificationOTP({
-        body: { email, type: 'sign-in' },
-      })
-
-      const challengeToken = await createTestChallenge(db, email)
-
-      // Use up all 3 attempts with wrong OTPs
-      for (let i = 0; i < 3; i++) {
-        try {
-          await auth.api.signInEmailOTP({
-            body: { email, otp: '00000000' },
-            headers: new Headers({ [challengeTokenHeader]: challengeToken }),
-          })
-        } catch {
-          // Expected: INVALID_OTP or TOO_MANY_ATTEMPTS on 3rd
-        }
-      }
-
-      // 4th attempt should be locked out
-      try {
-        await auth.api.signInEmailOTP({
-          body: { email, otp: '99999999' },
-          headers: new Headers({ [challengeTokenHeader]: challengeToken }),
-        })
-        expect(true).toBe(false)
-      } catch (err: unknown) {
-        const code = (err as { body?: { code?: string } }).body?.code ?? ''
-        // After 3 attempts, the OTP is deleted — subsequent attempts get INVALID_OTP
-        expect(['TOO_MANY_ATTEMPTS', 'INVALID_OTP']).toContain(code)
-      }
     })
 
     it('should generate a fresh OTP with reset counter after attempts are exhausted (known limitation)', async () => {

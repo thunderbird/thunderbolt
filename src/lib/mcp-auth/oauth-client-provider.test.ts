@@ -47,10 +47,6 @@ describe('McpOAuthClientProvider', () => {
       expect(metadata.response_types).toEqual(['code'])
     })
 
-    it('defaults the redirect URI to the app-origin callback when none is injected', () => {
-      expect(makeProvider(true).redirectUrl).toBe(`${origin}/oauth/callback`)
-    })
-
     it('uses an injected redirect URI (e.g. the desktop loopback) for both redirectUrl and redirect_uris', () => {
       const provider = createMcpOAuthClientProvider({
         serverId,

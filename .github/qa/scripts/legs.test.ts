@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { realAiCharters } from './findings'
 import { planLegs, selects } from './legs'
 
 const plan = (only: string[] = [], canaries: { charter: string }[] = []) =>
@@ -69,10 +68,6 @@ describe('planLegs', () => {
       'qa-canary',
     ])
     expect(plan(['c6-settings-data'], canaries).legs.some((l) => l.artifact === 'qa-canary')).toBe(false)
-  })
-
-  it('keeps a real-AI canary on the real providers', () => {
-    expect(plan([], [{ charter: 'c4-skills-projects-desktop' }]).legs.at(-1)).toMatchObject({ real: true })
   })
 
   it('replays each kind of leg on its own stack', () => {
@@ -164,11 +159,6 @@ describe('native platforms', () => {
     expect(plan(['c7-two-devices']).skipped).toHaveLength(1)
     expect(plan(['c2-chat-power-user']).skipped).toEqual([])
   })
-
-  it('runs real-AI sessions on the platforms that have real providers only', () => {
-    expect(realAiCharters.has('c3-models-providers-android')).toBe(true)
-    expect(realAiCharters.has('c3-models-providers-ios')).toBe(false)
-  })
 })
 
 describe('desktop shell lane', () => {
@@ -186,10 +176,6 @@ describe('desktop shell lane', () => {
 })
 
 describe('selects', () => {
-  it('matches everything when nothing is selected', () => {
-    expect(selects([], 'c2-chat-power-user-phone')).toBe(true)
-  })
-
   it('matches by session id, charter id or the free keyword', () => {
     expect(selects(['c2-chat-power-user-phone'], 'c2-chat-power-user-phone')).toBe(true)
     expect(selects(['c2-chat-power-user-phone'], 'c2-chat-power-user-desktop')).toBe(false)

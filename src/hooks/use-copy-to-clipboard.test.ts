@@ -52,14 +52,4 @@ describe('useCopyToClipboard', () => {
 
     expect(result.current.isCopied).toBe(false)
   })
-
-  it('cleans up timeout on unmount', async () => {
-    const { result, unmount } = renderHook(() => useCopyToClipboard())
-
-    await act(async () => {
-      await result.current.copy('hello')
-    })
-
-    expect(() => unmount()).not.toThrow()
-  })
 })

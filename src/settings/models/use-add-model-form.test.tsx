@@ -323,8 +323,6 @@ describe('useAddModelForm', () => {
   it.each([
     ['openrouter', 1],
     ['openrouter', 0],
-    ['tinfoil', 1],
-    ['tinfoil', 0],
   ] as const)(
     'creates separate %s API-key connections and preserves existing model preferences (enabled=%i)',
     async (provider, enabled) => {

@@ -65,12 +65,6 @@ describe('declineSyncSetup', () => {
     }
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
   })
-
-  it('does nothing when sync is already off', async () => {
-    useLocalSettingsStore.setState({ syncEnabled: false })
-    await declineSyncSetup()
-    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
-  })
 })
 
 type Predicate = (status: { lastSyncedAt: Date | undefined }) => boolean

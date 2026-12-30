@@ -144,9 +144,12 @@ export const PromptInput = forwardRef<HTMLFormElement, PromptInputProps>(
       if (e.defaultPrevented) {
         return
       }
-      if (!isStreaming && submitOnEnter && e.key === 'Enter' && !e.shiftKey && submittable) {
+      if (!isStreaming && submitOnEnter && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+        // A blocked send must not replace selected text with a newline.
         e.preventDefault()
-        onSubmit?.()
+        if (submittable) {
+          onSubmit?.()
+        }
       }
     }
 

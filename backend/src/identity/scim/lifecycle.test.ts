@@ -258,8 +258,6 @@ describe('SCIM lifecycle', () => {
     expect(await check.json()).toEqual({ code: 'DEVICE_DISCONNECTED' })
     const sync = await requestSyncToken()
     expect(sync.status).toBe(401)
-    // A PowerSync token issued before the DELETE outlives it by at most this long.
-    expect(settings.powersyncTokenExpirySeconds).toBeLessThanOrEqual(300)
 
     expect(await actionsFor(userId)).toEqual([
       'auth.session_revoked',

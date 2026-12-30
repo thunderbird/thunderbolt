@@ -7,8 +7,9 @@ import { devicesTable } from '@/db/tables'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
+import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
-import { cleanup, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
 
@@ -146,6 +147,10 @@ describe('usePendingDeviceNotification', () => {
       const el = screen.queryByTestId('pending-count')
       return el?.textContent === '0' ? el : null
     })
+    // The count reads 0 before the query has subscribed to table changes, so flush until it has.
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
 
     expect(screen.getByTestId('notify-device').textContent).toBe('none')
 
@@ -158,5 +163,7 @@ describe('usePendingDeviceNotification', () => {
       const el = screen.queryByTestId('notify-device')
       return el?.textContent === 'New Pending' ? el : null
     })
+
+    expect(screen.getByTestId('notify-device').textContent).toBe('New Pending')
   })
 })

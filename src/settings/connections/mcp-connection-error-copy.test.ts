@@ -47,7 +47,6 @@ describe('mcpConnectionErrorMessage', () => {
 
   it('names a refused credential, a missing endpoint and a failing server', () => {
     expect(reasonFor(transportError(401), false)).toBe('The server rejected the credential.')
-    expect(reasonFor(transportError(404), false)).toBe('Nothing answered at this URL. Check the address.')
     expect(reasonFor(transportError(502), true)).toBe('The server is having trouble. Try again later.')
   })
 

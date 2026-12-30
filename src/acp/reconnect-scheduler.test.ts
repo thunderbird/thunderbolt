@@ -222,8 +222,11 @@ describe('ReconnectScheduler', () => {
     await getClock().runAllAsync()
 
     expect(reconnect).toHaveBeenCalledTimes(2)
-    expect(warn).toHaveBeenCalledTimes(2)
-    expect(warn).toHaveBeenCalledWith('ACP background reconnect attempt failed', 'agent', 1, expect.any(Error))
+    // Running all timers can also run one left by an earlier test file, which logs a warning of its own.
+    expect(warn.mock.calls.filter(([message]) => message === 'ACP background reconnect attempt failed')).toEqual([
+      ['ACP background reconnect attempt failed', 'agent', 1, expect.any(Error)],
+      ['ACP background reconnect attempt failed', 'agent', 2, expect.any(Error)],
+    ])
     expect(error).toHaveBeenCalledTimes(1)
     expect(error).toHaveBeenCalledWith(
       'ACP background recovery paused after exhausting attempts; will retry on tab refocus, network recovery, or manual retry',

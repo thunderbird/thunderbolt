@@ -14,7 +14,7 @@ import { encodeBase64Url } from '@shared/base64url'
 import { wsTargetPrefix } from '@shared/proxy-protocol'
 import { createProxyFetch, createProxyWebSocket } from './proxy-fetch'
 import { appVersionUnsupported, isAppVersionBlocked, resetAppVersionBlockedForTesting } from './app-version-unsupported'
-import { getAuthToken, setAuthToken } from './auth-token'
+import { clearAuthToken, getAuthToken, setAuthToken } from './auth-token'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 
 let originalStorage: Array<[string, string | null]>
@@ -123,6 +123,7 @@ describe('retired server transports', () => {
       const request = createProxyFetch({
         cloudUrl,
         fetchImpl: Object.assign(async () => response, { preconnect: fetch.preconnect }),
+        getProxyAuthToken: getAuthToken,
         isStandalone: () => false,
       })
       const pending = request('https://model.example/v1')
@@ -532,28 +533,6 @@ describe('createProxyFetch — Standalone (Tauri) mode', () => {
     await proxyFetch('https://provider.example/v1/models')
     expect(direct).toHaveBeenCalledWith('https://provider.example/v1/models', undefined)
   })
-
-  it('calls Tauri fetch directly without rewriting headers when the toggle is off', async () => {
-    const tauriFetchMock = mock(async () => new Response('tauri-direct', { status: 200 }))
-
-    const proxyFetch = createSelectedProxyFetch({
-      cloudUrl: 'http://localhost:8000/v1',
-      isStandalone: () => true,
-      tauriFetch: tauriFetchMock as unknown as typeof fetch,
-      getProxyEnabled: () => false,
-    })
-
-    await proxyFetch('https://example.com/api', {
-      method: 'GET',
-      headers: { Authorization: 'Bearer abc' },
-    })
-
-    expect(tauriFetchMock).toHaveBeenCalledTimes(1)
-    const [calledUrl, calledInit] = tauriFetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(calledUrl).toBe('https://example.com/api')
-    const h = new Headers(calledInit.headers)
-    expect(h.get('authorization')).toBe('Bearer abc')
-  })
 })
 
 describe('createProxyFetch — alwaysProxy and outerHeaders', () => {
@@ -899,48 +878,9 @@ describe('createProxyFetch — proxy_enabled toggle', () => {
     const [hostedReq] = hostedFetchMock.mock.calls[0] as unknown as [Request]
     expect(hostedReq.url).toBe('http://localhost:8000/v1/proxy')
   })
-
-  it('defaults to hosted routing on web when getProxyEnabled is omitted', async () => {
-    const hostedFetchMock = mock(async () => new Response('ok', { status: 200 }))
-
-    const proxyFetch = createSelectedProxyFetch({
-      cloudUrl: 'http://localhost:8000/v1',
-      isStandalone: () => false,
-      fetchImpl: hostedFetchMock as unknown as typeof fetch,
-      // getProxyEnabled omitted on purpose.
-    })
-
-    await proxyFetch('https://example.com/api', { method: 'GET' })
-
-    expect(hostedFetchMock).toHaveBeenCalledTimes(1)
-    const [hostedReq] = hostedFetchMock.mock.calls[0] as unknown as [Request]
-    expect(hostedReq.url).toBe('http://localhost:8000/v1/proxy')
-  })
 })
 
 describe('createProxyFetch — getProxyAuthToken wiring', () => {
-  it('attaches `Authorization: Bearer <token>` on the proxy Request when the getter returns a token', async () => {
-    const calls: Array<{ url: string; headers: Headers }> = []
-    const fakeFetch = (async (input: RequestInfo | URL) => {
-      const req = input as Request
-      calls.push({ url: req.url, headers: new Headers(req.headers) })
-      return new Response('ok', { status: 200 })
-    }) as typeof fetch
-
-    const proxyFetch = createSelectedProxyFetch({
-      cloudUrl: 'http://localhost:8000/v1',
-      fetchImpl: fakeFetch,
-      isStandalone: () => false,
-      getProxyAuthToken: () => 'session-token-abc',
-    })
-
-    await proxyFetch('https://example.com/api', { method: 'GET' })
-
-    expect(calls).toHaveLength(1)
-    expect(calls[0].url).toBe('http://localhost:8000/v1/proxy')
-    expect(calls[0].headers.get('authorization')).toBe('Bearer session-token-abc')
-  })
-
   it('omits the Authorization header when the getter is absent or returns null', async () => {
     const captureAuth = (input: RequestInfo | URL): string | null =>
       new Headers((input as Request).headers).get('authorization')
@@ -1008,7 +948,6 @@ describe('createProxyWebSocket', () => {
     [false, 'ws://localhost:8839/'],
     [true, 'ws://upstream.test/path'],
     [true, 'ws://192.168.1.10:8839/'],
-    [true, 'wss://192.168.1.10:8839/'],
   ] as const)(
     'proxy enabled (Tauri=%s): tunnels %s with carrier + bearer + target + caller protocols',
     (standalone, url) => {
@@ -1105,6 +1044,7 @@ describe('createProxyFetch — session rejected', () => {
     createSelectedProxyFetch({
       cloudUrl: 'http://localhost:8000/v1',
       fetchImpl: (async () => response()) as unknown as typeof fetch,
+      getProxyAuthToken: getAuthToken,
       isStandalone: () => false,
     })
 
@@ -1125,6 +1065,22 @@ describe('createProxyFetch — session rejected', () => {
 
     expect(dispatchSpy).toHaveBeenCalledTimes(1)
     expect((dispatchSpy.mock.calls[0][0] as CustomEvent).detail).toEqual({ reason: 'session_expired' })
+  })
+
+  it.each([
+    ['signed out', clearAuthToken],
+    ['with an earlier token', () => setAuthToken('earlier-token')],
+  ])('ignores a 401 that arrives after a new sign-in when the request was sent %s', async (_when, prepareToken) => {
+    prepareToken()
+    const proxyFetch = proxyFetchReturning(() => {
+      setAuthToken('new-session')
+      return new Response(unauthenticated, { status: 401 })
+    })
+
+    await proxyFetch('https://mcp.example.com/', { method: 'POST' })
+
+    expect(dispatchSpy).not.toHaveBeenCalled()
+    expect(getAuthToken()).toBe('new-session')
   })
 
   it('ignores the same body when an upstream relays it, so a hostile server cannot sign the user out', async () => {

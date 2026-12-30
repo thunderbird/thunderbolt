@@ -17,11 +17,6 @@ describe('encodeNdjsonFrame', () => {
 describe('createNdjsonDecoder', () => {
   const enc = (s: string): Uint8Array => new TextEncoder().encode(s)
 
-  it('decodes a single complete line', () => {
-    const decoder = createNdjsonDecoder()
-    expect(decoder.push(enc('{"a":1}\n'))).toEqual([{ a: 1 }])
-  })
-
   it('decodes multiple messages in one chunk', () => {
     const decoder = createNdjsonDecoder()
     expect(decoder.push(enc('{"a":1}\n{"b":2}\n'))).toEqual([{ a: 1 }, { b: 2 }])

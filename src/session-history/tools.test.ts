@@ -166,8 +166,6 @@ describe('session history', () => {
       .where(eq(chatMessagesTable.id, 'm-deleted-message'))
     const hits = parseSearch(await searchSessions(context(), { query: '$400' })).results
     expect(hits.map((hit) => hit.sessionId).sort()).toEqual(['private', 'public'])
-    const confidentialHits = parseSearch(await searchSessions(context(), { query: '$400' })).results
-    expect(confidentialHits.map((hit) => hit.sessionId).sort()).toEqual(['private', 'public'])
     for (const sessionId of ['deleted-thread', 'current', 'missing']) {
       expect(JSON.parse(await readSession(context(), { session_id: sessionId }))).toEqual({
         error: 'Session unavailable. It may be deleted or be the current session.',

@@ -30,7 +30,6 @@ describe('isExternalLinkBehavior', () => {
 describe('resolveLinkAction', () => {
   const cases: [ExternalLinkBehavior, { canUseSidebar: boolean; isSafe: boolean }, ExternalLinkAction, string][] = [
     ['ask', { canUseSidebar: true, isSafe: true }, 'dialog', 'ask always confirms, even where the panel exists'],
-    ['ask', { canUseSidebar: false, isSafe: true }, 'dialog', 'ask always confirms'],
     ['browser', { canUseSidebar: false, isSafe: true }, 'browser', 'browser opens without confirmation'],
     ['browser', { canUseSidebar: true, isSafe: true }, 'browser', 'browser wins over an available panel'],
     [

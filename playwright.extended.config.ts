@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { defineConfig, devices } from '@playwright/test'
-import baseConfig, { adminBackendPort, samlBackendPort } from './playwright.config'
+import baseConfig from './playwright.config'
 import { getChromeLaunchOptions } from './scripts/chrome'
 
 const isMac = (process.env.EXTENDED_PLATFORM ?? process.platform) === 'darwin'
@@ -57,14 +57,17 @@ export default defineConfig({
     storageState: undefined,
   },
   projects: [
-    ...(baseConfig.projects?.flatMap((project) =>
-      browsers.map(({ name, device }) => ({
-        ...project,
-        name: `${project.name}-${name}`,
-        // Drop the base project's Chrome executablePath; only the Chromium devices set their own.
-        use: { ...project.use, launchOptions: {}, ...device, baseURL: project.use?.baseURL },
-      })),
-    ) ?? []),
+    // Each device sets its own viewport, so `admin-narrow` would repeat the same tests.
+    ...(baseConfig.projects
+      ?.filter((project) => project.name !== 'admin-narrow')
+      .flatMap((project) =>
+        browsers.map(({ name, device }) => ({
+          ...project,
+          name: `${project.name}-${name}`,
+          // Firefox and WebKit must not inherit the Chrome executable path.
+          use: { ...project.use, launchOptions: {}, ...device, baseURL: project.use?.baseURL },
+        })),
+      ) ?? []),
     {
       name: `extended-real-${browsers[0].name}`,
       testMatch: /\/real-.*\.spec\.ts$/,
@@ -80,17 +83,11 @@ export default defineConfig({
     .filter((server) => server !== undefined)
     .map((server) => {
       if (!server.command?.startsWith('cd backend')) return server
-      // These backends keep their own PGlite database. Each seeds its env `sso` connection under one fixed id, so
-      // on the shared Postgres the last backend to boot overwrites the others' provider: the admin backend would
-      // point it at the admin IdP, and the OIDC backend leaves the SAML backend with no SAML config. SAML specs
-      // need no PowerSync; the OIDC and consumer backends stay on Postgres for the real and sync projects.
-      const isolatedPorts = [adminBackendPort, samlBackendPort].map(String)
-      const isIsolatedBackend = isolatedPorts.includes(server.env?.PORT ?? '')
+      // Only consumer needs PowerSync. Sharing its database would give the OIDC tests the fake provider's URL.
       const env = {
         ...server.env,
-        ...(isIsolatedBackend ? {} : databaseEnv),
-        ANTHROPIC_API_KEY:
-          server.env?.AUTH_MODE === 'consumer' ? 'e2e-fake-provider-key' : (process.env.ANTHROPIC_API_KEY ?? ''),
+        ...(server.env?.AUTH_MODE === 'consumer' && databaseEnv),
+        ANTHROPIC_API_KEY: server.env?.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '',
         TINFOIL_API_KEY: process.env.TINFOIL_API_KEY ?? '',
         TINFOIL_ENCLAVE_URL: process.env.TINFOIL_ENCLAVE_URL ?? '',
         EXA_API_KEY: process.env.EXA_API_KEY ?? '',

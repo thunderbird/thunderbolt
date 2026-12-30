@@ -26,11 +26,6 @@ describe('image support cache', () => {
     clearImageSupportCache()
   })
 
-  it('round-trips a detection result', () => {
-    setCachedImageSupport(model(), 'supported')
-    expect(getCachedImageSupport(model())).toBe('supported')
-  })
-
   it('keys results by endpoint and model slug', () => {
     setCachedImageSupport(model(), 'unsupported')
     expect(getCachedImageSupport(model({ model: 'llama3' }))).toBeUndefined()

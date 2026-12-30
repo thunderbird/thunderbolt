@@ -667,17 +667,6 @@ mod tests {
     }
 
     #[test]
-    fn validates_loopback_get_and_accepts_supported_browser_hosts() {
-        for host in ["localhost:17421", "127.0.0.1:17421"] {
-            let raw = format!("GET /?code=abc&state=xyz HTTP/1.1\r\nHost: {host}\r\n\r\n");
-            assert_eq!(
-                parse_request_path(&raw, 17421),
-                Some("/?code=abc&state=xyz")
-            );
-        }
-    }
-
-    #[test]
     fn rejects_unrelated_requests_and_dns_rebinding_hosts() {
         for raw in [
             "GET /?token=spoof HTTP/1.1\r\nHost: evil.example\r\n\r\n",

@@ -6,7 +6,6 @@ import { act, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { setupTestDatabase, teardownTestDatabase, resetTestDatabase } from '@/dal/test-utils'
 import { createMockChatInstance, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
-import { useChatStore } from '@/chats/chat-store'
 import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { useHandleIntegrationCompletion } from './use-handle-integration-completion'
 import { oauthRetryEvent, getOAuthWidgetKey } from '@/widgets/connect-integration/constants'
@@ -134,61 +133,6 @@ describe('useHandleIntegrationCompletion', () => {
     } finally {
       removeEventListenerSpy.mockRestore()
     }
-  })
-
-  it('should not process retry if widgetMessageId is missing', async () => {
-    const mockChatInstance = createMockChatInstance()
-
-    // Use the real store and hydrate it with test data
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      mcpClients: [],
-      models: [],
-      selectedModel: null,
-      triggerData: null,
-    })
-
-    // No integration credentials — local-only table is empty by default
-
-    renderHook(() => useHandleIntegrationCompletion(), {
-      wrapper: createQueryTestWrapper(),
-    })
-
-    dispatchOAuthRetry('')
-
-    await act(async () => {
-      await getClock().tickAsync(100)
-    })
-
-    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
-  })
-
-  it('should not process retry if chatThreadId is missing', async () => {
-    const mockChatInstance = createMockChatInstance()
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      selectedModel: null,
-      triggerData: null,
-    })
-    useChatStore.setState({ currentSessionId: null })
-
-    // No integration credentials — local-only table is empty by default
-
-    renderHook(() => useHandleIntegrationCompletion(), {
-      wrapper: createQueryTestWrapper(),
-    })
-
-    dispatchOAuthRetry('widget-1')
-
-    await act(async () => {
-      await getClock().tickAsync(100)
-    })
-
-    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
   })
 
   it('should process retry and store widget hidden state in cache for google provider', async () => {

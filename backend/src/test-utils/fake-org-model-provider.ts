@@ -29,7 +29,7 @@ export type FakeOrgModelMode =
   | { kind: 'malformed' }
   | { kind: 'thread-malformed' }
   | { kind: 'stream-error' }
-  | { kind: 'stall' }
+  | { kind: 'stall'; onStart: () => void }
   | { kind: 'empty' }
   | { kind: 'endless-error' }
 
@@ -119,6 +119,7 @@ export const createFakeOrgModelProvider = (secretToEcho = '') => {
       return new Response(null, { status: 302, headers: { location: `https://elsewhere.test${url.pathname}` } })
     }
     if (mode.kind === 'stall') {
+      mode.onStart()
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
       })

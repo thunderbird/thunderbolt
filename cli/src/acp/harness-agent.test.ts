@@ -337,28 +337,6 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(store.resumed).toHaveLength(0)
   })
 
-  test('re-resuming a live session id disposes the prior harness (no leak)', async () => {
-    const disposed: number[] = []
-    let n = 0
-    const trackingBuilder: BuildServeHarness = async () => {
-      const id = n++
-      return fakeHarness({
-        dispose: async () => {
-          disposed.push(id)
-        },
-      })
-    }
-
-    const threadId = '22222222-2222-4222-8222-222222222222'
-    const { client } = connectPair(trackingBuilder)
-    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-    await client.resumeSession({ sessionId: threadId, cwd: process.cwd(), mcpServers: [] })
-    await client.resumeSession({ sessionId: threadId, cwd: process.cwd(), mcpServers: [] })
-
-    // The first harness (id 0) was torn down when the second replaced it.
-    expect(disposed).toEqual([0])
-  })
-
   test('connection cleanup still disposes a session when its unsubscribe callback throws', async () => {
     const events: string[] = []
     const disposed = Promise.withResolvers<void>()

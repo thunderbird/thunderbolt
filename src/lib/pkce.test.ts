@@ -73,18 +73,3 @@ describe('generateCodeChallenge', () => {
     expect(challenge.length).toBe(43)
   })
 })
-
-describe('PKCE flow integration', () => {
-  it('verifier and challenge work together', async () => {
-    const verifier = generateCodeVerifier()
-    const challenge = await generateCodeChallenge(verifier)
-
-    // Both should be valid strings
-    expect(verifier).toBeTruthy()
-    expect(challenge).toBeTruthy()
-
-    // Challenge should be derived from verifier
-    const challengeAgain = await generateCodeChallenge(verifier)
-    expect(challenge).toBe(challengeAgain)
-  })
-})

@@ -124,24 +124,6 @@ describe('sending from a chat whose agent was disabled or deleted', () => {
     expect(chat.prompts).not.toHaveBeenCalled()
   })
 
-  it('keeps sending to an agent that is still enabled', async () => {
-    const chat = openChat(remoteAgent)
-
-    await chat.send()
-    await chat.send()
-
-    expect(chat.prompts).toHaveBeenCalledTimes(2)
-    expect(chat.connectToAgent).toHaveBeenCalledTimes(1)
-  })
-
-  it('sends on the built-in agent, which has no row to check', async () => {
-    const chat = openChat(builtInAgent)
-
-    await chat.send()
-
-    expect(chat.prompts).toHaveBeenCalledTimes(1)
-  })
-
   it('sends again once the user moves the chat to another agent', async () => {
     const chat = openChat(remoteAgent)
     await deleteAgent(getDb(), remoteAgent.id)

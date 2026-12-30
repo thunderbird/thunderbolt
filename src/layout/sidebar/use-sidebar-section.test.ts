@@ -19,14 +19,6 @@ describe('useSidebarSection', () => {
     expect(lookalike.current.activeSection).toBe('chats')
   })
 
-  it('lets the toggle override the route-derived section without navigating', () => {
-    const { result } = renderHook(() => useSidebarSection('/chats/123'))
-
-    act(() => result.current.setActiveSection('settings'))
-
-    expect(result.current.activeSection).toBe('settings')
-  })
-
   it('clears the override when toggling back to the route-derived section', () => {
     const { result } = renderHook(() => useSidebarSection('/settings/models'))
 

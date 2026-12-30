@@ -291,14 +291,6 @@ describe('Header', () => {
     expect(screen.queryByTestId('agent-selector-trigger')).toBeNull()
   })
 
-  it('shows the agent selector with the default config', () => {
-    setupWithAgent(builtInAgent)
-
-    render(<Header />, { wrapper: TestWrapper })
-
-    expect(screen.getByTestId('agent-selector-trigger')).toBeInTheDocument()
-  })
-
   it('waits for /config before showing the agent selector', () => {
     useConfigStore.setState({ config: {}, configLoaded: false })
     setupWithAgent(builtInAgent)

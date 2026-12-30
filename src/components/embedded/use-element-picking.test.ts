@@ -234,25 +234,6 @@ describe('useElementPicking', () => {
     expect(hook.result.current.mode.kind).toBe('idle')
   })
 
-  /** A late answer must not drag the user back into a gesture they cancelled. */
-  it('ignores an answer that lands after the user gave up', async () => {
-    const { query, releases } = deferredQueries()
-    const { hook } = setup(query)
-    act(() => hook.result.current.startPicking())
-
-    let inFlight: Promise<void> = Promise.resolve()
-    act(() => {
-      inFlight = hook.result.current.pointAt(point)
-    })
-    act(() => hook.result.current.dismiss())
-    await act(async () => {
-      releases[0](element('late'))
-      await inFlight
-    })
-
-    expect(hook.result.current.mode.kind).toBe('idle')
-  })
-
   /*
    * Same rule, different way of leaving: the counter moved on a dismissal but
    * not when the page went away, so a hit-test answering after navigation still

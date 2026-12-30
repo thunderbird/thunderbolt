@@ -34,6 +34,7 @@ import {
   readRecoveryPhrase,
   revokeTrustedDevice,
   startAdditionalDeviceSetup,
+  trackUploads,
   waitForTasksPreference,
 } from './helpers'
 
@@ -47,9 +48,11 @@ test.describe('PowerSync E2EE key rotation', () => {
     await enableTasks(page)
     await waitForEncryptedSetting(userId, 'experimental_feature_tasks')
     const taskIdsBeforeCreate = await getTaskIds(userId)
+    const uploads = trackUploads(page)
     await createTask(page, taskText)
     const [taskRow] = await waitForNewEncryptedTasks(userId, taskIdsBeforeCreate)
     expect(taskRow).toBeDefined()
+    await uploads.answered(taskRow!.id)
 
     const before = await getEncryptionServerSnapshot(userId)
     const ciphertextBefore = await getTaskCiphertext(taskRow!.id)

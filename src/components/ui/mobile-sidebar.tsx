@@ -183,9 +183,8 @@ export const useMobileSidebarState = ({
   const x = useMotionValue(effectiveOpen ? sidebarWidth : 0)
   const dragControls = useDragControls()
   const [isPresented, setIsPresented] = useState(effectiveOpen)
-  // Ref-mirrored so animation continuations always see the latest callbacks.
-  // Not `useEffectEvent`: these fire from gesture handlers and animation
-  // `finish` callbacks, which effect events are not allowed to serve.
+  const isDrawerOpen = enabled && (open || isPresented)
+  // Gesture handlers need the latest callbacks and cannot call Effect Events.
   const onCloseCompleteRef = useRef(onCloseComplete)
   onCloseCompleteRef.current = onCloseComplete
   const onCloseCancelRef = useRef(onCloseCancel)
@@ -247,7 +246,6 @@ export const useMobileSidebarState = ({
         animationRef.current = null
         if (!nextOpen) {
           setIsPresented(false)
-          flushPendingClose()
         }
       }
 
@@ -260,7 +258,7 @@ export const useMobileSidebarState = ({
       animationTargetRef.current = target
       void animation.then(finish)
     },
-    [flushPendingClose, sidebarWidth, stopAnimation, transition, x],
+    [sidebarWidth, stopAnimation, transition, x],
   )
 
   // Settles the drawer after external `open`/`enabled` changes (and re-targets
@@ -297,6 +295,13 @@ export const useMobileSidebarState = ({
     }
     animateTo(effectiveOpen, openChanged && !effectiveOpen)
   }, [animateTo, effectiveOpen, enabled, flushPendingClose, sidebarWidth, stopAnimation, x])
+
+  // Focus can return only after React removes `inert` from the page behind the drawer.
+  useEffect(() => {
+    if (!isDrawerOpen) {
+      flushPendingClose()
+    }
+  }, [flushPendingClose, isDrawerOpen])
 
   useEffect(
     () => () => {
@@ -474,7 +479,7 @@ export const useMobileSidebarState = ({
     dragControls,
     foregroundRef,
     sidebarWidth,
-    isDrawerOpen: enabled && (open || isPresented),
+    isDrawerOpen,
     handleOpenChange,
     handlePointerDown,
     handleDragStart,

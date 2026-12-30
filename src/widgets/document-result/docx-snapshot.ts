@@ -108,12 +108,17 @@ const rightToLeftByStyle = (css: string) => {
 }
 
 /**
- * Changes what would not survive as static markup: links, pictures in paragraphs, and the size of legacy drawings.
+ * Prepare links, images and legacy drawings for the static preview.
  * Aligns right-to-left paragraphs as Word does, whether the paragraph or its style sets the direction.
  */
 const prepareForMarkup = (wrapper: HTMLDivElement, css: string) => {
   for (const link of wrapper.querySelectorAll('a[href]')) {
     link.removeAttribute('href')
+  }
+  // The library writes "null" for missing images. Chromium treats it as a relative URL.
+  for (const picture of wrapper.querySelectorAll('[src="null"], [href="null"]')) {
+    picture.removeAttribute('src')
+    picture.removeAttribute('href')
   }
   const styledRightToLeft = rightToLeftByStyle(css)
   for (const element of wrapper.querySelectorAll('[style*="direction: rtl"], p[style*="text-align"]')) {

@@ -2433,7 +2433,7 @@ describe('Encryption API (v2)', () => {
       ).toHaveLength(2)
     })
 
-    it('a second concurrent migrator loses the CAS (409)', async () => {
+    it('refuses a second upgrade with a fresh nonce (409)', async () => {
       await setupV1()
       const first = await app.handle(
         new Request(`${baseUrl}/encryption/upgrade`, {
@@ -2444,7 +2444,7 @@ describe('Encryption API (v2)', () => {
       )
       expect(first.status).toBe(200)
 
-      // Second upgrade with a fresh nonce but the account is already scheme 2.
+      // The nonce is fresh, but the account is already on scheme 2.
       const second = await app.handle(
         new Request(`${baseUrl}/encryption/upgrade`, {
           method: 'POST',

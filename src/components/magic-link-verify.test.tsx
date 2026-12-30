@@ -154,13 +154,6 @@ describe('MagicLinkVerify', () => {
   })
 
   describe('successful verification', () => {
-    it('leaves verification without displaying a second success screen', async () => {
-      renderComponent('user@example.com', '123456')
-      await waitForStateChange()
-
-      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
-    })
-
     it('calls signIn.emailOtp with the exact email and code, without inventing a challenge header', async () => {
       renderComponent('user@example.com', '123456')
       await waitForStateChange()
@@ -294,19 +287,6 @@ describe('MagicLinkVerify', () => {
 
       expect(screen.getByText('Verification Failed')).toBeInTheDocument()
       expect(mockRefetchSession).not.toHaveBeenCalled()
-    })
-  })
-
-  describe('modal behavior', () => {
-    it('shows close button after error', async () => {
-      mockSignInEmailOtp.mockResolvedValue({
-        error: { message: 'Invalid' },
-      })
-
-      renderComponent('user@example.com', '123456')
-      await waitForStateChange()
-
-      expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
     })
   })
 

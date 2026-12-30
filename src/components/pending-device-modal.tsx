@@ -3,10 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans } from '@lingui/react/macro'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMatch } from 'react-router'
 import type { Device } from '@/dal'
-import type { DeviceApprovalConfirmation } from '@/services/encryption'
 import { Smartphone } from 'lucide-react'
 
 import { ApproveDeviceDialog } from '@/components/approve-device'
@@ -27,132 +26,133 @@ export const PendingDeviceModal = () => {
 
 const SyncedPendingDeviceModal = () => {
   const { pendingDeviceToNotify } = usePendingDeviceNotification()
-  const [approvalTarget, setApprovalTarget] = useState<Device | null>(null)
-  /** The device the deny confirmation acts on: the one being approved, not whichever is newest by then. */
-  const [denyTarget, setDenyTarget] = useState<Device | null>(null)
+  // Keep the selected device even if a newer request arrives during confirmation.
+  const [decision, setDecision] = useState<{ action: 'approve' | 'deny'; device: Device } | null>(null)
 
+  // Escape can arrive before React renders the disabled Cancel button.
+  const submitting = useRef(false)
   const approveMutation = useApproveDevice()
   const denyMutation = useDenyDevice()
   const { unverified } = useDeviceKeyTrust()
-  // A device that can't approve may set the prompt aside for that pending
-  // device; Settings → Devices still lists it, with Deny.
+  // An unverified device can dismiss the prompt and deny the request later in Settings.
   const [dismissedId, setDismissedId] = useState<string | null>(null)
   // Stays closed over the CLI approval dialog on /device and opens once the user leaves.
   const isOnCliApprovalPage = useMatch('/device') !== null
 
-  const isOpen =
-    !isOnCliApprovalPage && pendingDeviceToNotify !== null && !(unverified && dismissedId === pendingDeviceToNotify.id)
-
-  const confirmApprove = async (confirmation: DeviceApprovalConfirmation) => {
-    if (!approvalTarget) {
-      return
+  // Mount only one dialog at a time so the notification can't take focus from a confirmation.
+  if (decision) {
+    const { device } = decision
+    const mutation = decision.action === 'approve' ? approveMutation : denyMutation
+    const callbacks = {
+      onSuccess: () => setDecision(null),
+      onSettled: () => {
+        submitting.current = false
+      },
     }
-    await approveMutation.mutateAsync({ device: approvalTarget, confirmation })
-    setApprovalTarget(null)
-  }
-
-  const denyFromApproval = () => {
-    setDenyTarget(approvalTarget)
-    setApprovalTarget(null)
-  }
-
-  const confirmDeny = () => {
-    if (!denyTarget) {
-      return
+    const onOpenChange = (open: boolean) => {
+      if (!open && !submitting.current) {
+        mutation.reset()
+        setDecision(null)
+      }
     }
-    denyMutation.mutate(denyTarget.id, {
-      onSuccess: () => setDenyTarget(null),
-    })
-  }
 
-  return (
-    <>
-      <ResponsiveModal
-        open={isOpen}
-        onOpenChange={(open) => !open && unverified && setDismissedId(pendingDeviceToNotify?.id ?? null)}
-        className="sm:min-h-0 sm:h-auto"
-        showCloseButton={unverified}
-        onInteractOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => !unverified && e.preventDefault()}
-      >
-        <ResponsiveModalContent>
-          <div className="w-full flex flex-col">
-            <div className="text-center space-y-4">
-              <IconCircle>
-                <Smartphone className="w-8 h-8 text-primary" />
-              </IconCircle>
-              <ResponsiveModalTitle className="text-2xl font-bold leading-normal">
-                <Trans>New device waiting</Trans>
-              </ResponsiveModalTitle>
-              <p className="text-muted-foreground">
-                <Trans>A new device is requesting access to your encrypted data.</Trans>
-              </p>
+    if (decision.action === 'approve') {
+      return (
+        <ApproveDeviceDialog
+          device={device}
+          open
+          onOpenChange={onOpenChange}
+          onConfirm={(confirmation) => {
+            submitting.current = true
+            return approveMutation.mutateAsync({ device, confirmation }, callbacks)
+          }}
+          onDeny={() => setDecision({ action: 'deny', device })}
+          isPending={mutation.isPending}
+        />
+      )
+    }
 
-              {pendingDeviceToNotify && (
-                <div className="flex items-center gap-3 rounded-lg border bg-secondary/50 p-4 text-left">
-                  <Smartphone className="size-5 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <span className="font-medium truncate">{pendingDeviceToNotify.name}</span>
-                    <p className="text-sm text-muted-foreground">
-                      <Trans>Waiting for approval</Trans>
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="pt-5 flex flex-col gap-2">
-              {unverified && (
-                <p id="pending-device-approve-blocked" className="text-sm text-muted-foreground">
-                  <Trans>
-                    This device can't approve other devices because its encryption keys couldn't be verified. Approve
-                    from a device that was trusted before.
-                  </Trans>
-                </p>
-              )}
-              <Button
-                className="w-full"
-                disabled={unverified}
-                aria-describedby={unverified ? 'pending-device-approve-blocked' : undefined}
-                onClick={() => pendingDeviceToNotify && setApprovalTarget({ ...pendingDeviceToNotify })}
-              >
-                <Trans>Approve</Trans>
-              </Button>
-              <Button className="w-full" variant="ghost" onClick={() => setDenyTarget(pendingDeviceToNotify)}>
-                <span className="text-destructive">
-                  <Trans>Deny</Trans>
-                </span>
-              </Button>
-            </div>
-          </div>
-        </ResponsiveModalContent>
-      </ResponsiveModal>
-
-      {/*
-        Both dialogs render their own failure (THU-887). This surface needs it
-        more than the settings page does: on a device that can approve, the
-        modal behind them cannot be dismissed at all — no close button, escape
-        and outside-click both prevented — so a silent no-op here leaves the user
-        with nothing to do and nothing to read. `useApproveDevice` throws a real error on a device
-        with missing public keys.
-      */}
-      <ApproveDeviceDialog
-        device={approvalTarget}
-        open={approvalTarget !== null}
-        onOpenChange={(open) => !open && setApprovalTarget(null)}
-        onConfirm={confirmApprove}
-        onDeny={denyFromApproval}
-        isPending={approveMutation.isPending}
-      />
-
+    return (
       <RevokeDeviceDialog
-        open={denyTarget !== null}
-        onOpenChange={(open) => !open && setDenyTarget(null)}
-        onConfirm={confirmDeny}
-        isPending={denyMutation.isPending}
+        open
+        onOpenChange={onOpenChange}
+        onConfirm={() => {
+          submitting.current = true
+          denyMutation.mutate(device.id, callbacks)
+        }}
+        isPending={mutation.isPending}
         variant="pending"
         error={denyMutation.error?.message}
       />
-    </>
+    )
+  }
+
+  if (!pendingDeviceToNotify) {
+    return null
+  }
+
+  return (
+    <ResponsiveModal
+      open={!isOnCliApprovalPage && !(unverified && dismissedId === pendingDeviceToNotify.id)}
+      onOpenChange={(open) => !open && unverified && setDismissedId(pendingDeviceToNotify.id)}
+      className="sm:min-h-0 sm:h-auto"
+      showCloseButton={unverified}
+      onInteractOutside={(e) => e.preventDefault()}
+      onEscapeKeyDown={(e) => !unverified && e.preventDefault()}
+    >
+      <ResponsiveModalContent>
+        <div className="w-full flex flex-col">
+          <div className="text-center space-y-4">
+            <IconCircle>
+              <Smartphone className="w-8 h-8 text-primary" />
+            </IconCircle>
+            <ResponsiveModalTitle className="text-2xl font-bold leading-normal">
+              <Trans>New device waiting</Trans>
+            </ResponsiveModalTitle>
+            <p className="text-muted-foreground">
+              <Trans>A new device is requesting access to your encrypted data.</Trans>
+            </p>
+
+            <div className="flex items-center gap-3 rounded-lg border bg-secondary/50 p-4 text-left">
+              <Smartphone className="size-5 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <span className="font-medium truncate">{pendingDeviceToNotify.name}</span>
+                <p className="text-sm text-muted-foreground">
+                  <Trans>Waiting for approval</Trans>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-5 flex flex-col gap-2">
+            {unverified && (
+              <p id="pending-device-approve-blocked" className="text-sm text-muted-foreground">
+                <Trans>
+                  This device can't approve other devices because its encryption keys couldn't be verified. Approve from
+                  a device that was trusted before.
+                </Trans>
+              </p>
+            )}
+            <Button
+              className="w-full"
+              disabled={unverified}
+              aria-describedby={unverified ? 'pending-device-approve-blocked' : undefined}
+              onClick={() => setDecision({ action: 'approve', device: { ...pendingDeviceToNotify } })}
+            >
+              <Trans>Approve</Trans>
+            </Button>
+            <Button
+              className="w-full"
+              variant="ghost"
+              onClick={() => setDecision({ action: 'deny', device: pendingDeviceToNotify })}
+            >
+              <span className="text-destructive">
+                <Trans>Deny</Trans>
+              </span>
+            </Button>
+          </div>
+        </div>
+      </ResponsiveModalContent>
+    </ResponsiveModal>
   )
 }

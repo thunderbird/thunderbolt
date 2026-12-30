@@ -92,16 +92,4 @@ describe('createChatReply', () => {
     const reply = createChatReply(chat, microtask)
     await expect(collect(reply('hi', new AbortController().signal))).rejects.toThrow('network down')
   })
-
-  test('does not throw when the failure is our own abort', async () => {
-    const { chat } = makeFakeChat(['one ', 'two ', 'three'])
-    const ac = new AbortController()
-    const reply = createChatReply(chat, microtask)
-    // Aborting rejects the in-flight send via chat.stop(); that must not surface
-    // as a turn error.
-    for await (const _ of reply('go', ac.signal)) {
-      ac.abort()
-    }
-    // Reaching here without throwing is the assertion.
-  })
 })

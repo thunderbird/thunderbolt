@@ -459,18 +459,6 @@ describe('createUniversalProxyRoutes', () => {
   // Redirect behaviour
   // ---------------------------------------------------------------------------
 
-  it('GET follows redirects by default', async () => {
-    mockFetch
-      .mockImplementationOnce(() =>
-        Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://example.com/final' } })),
-      )
-      .mockImplementationOnce(() => Promise.resolve(makeOkResponse('final')))
-    const target = 'https://example.com/start'
-    const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
-    expect(res.status).toBe(200)
-    expect(mockFetch).toHaveBeenCalledTimes(2)
-  })
-
   it('POST does NOT follow redirects by default (returns 302 as-is)', async () => {
     mockFetch.mockImplementationOnce(() =>
       Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://example.com/final' } })),

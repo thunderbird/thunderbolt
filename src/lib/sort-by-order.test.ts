@@ -24,15 +24,6 @@ describe('sortByOrder', () => {
     expect(result).toEqual(['apple', 'banana', 'mango', 'zebra'])
   })
 
-  it('handles items not in the order list', () => {
-    const items = ['delta', 'charlie', 'bravo', 'alpha']
-    const order = ['alpha', 'bravo']
-
-    const result = sortByOrder(items, order, (item) => item)
-
-    expect(result).toEqual(['alpha', 'bravo', 'charlie', 'delta'])
-  })
-
   it('handles empty order list', () => {
     const items = ['cherry', 'apple', 'banana']
     const order: string[] = []

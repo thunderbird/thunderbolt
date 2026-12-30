@@ -95,7 +95,6 @@ describe('ConnectionsList empty state', () => {
     expect(screen.getByRole('heading', { name: 'No connections yet' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     expect(props.onAdd).toHaveBeenCalledTimes(1)
-    expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
   })
 
   it.each(['areProvidersReady', 'areIntegrationsReady', 'areServersReady'] as const)(
@@ -116,7 +115,6 @@ describe('ConnectionsList empty state', () => {
     renderList({ integrations: [{ ...thunderbolt, ...state }] })
     expect(screen.getByRole('button', { name: 'Open Thunderbolt' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -127,7 +125,6 @@ describe('ConnectionsList empty state', () => {
     renderList({ aiProviders: [{ ...provider, ...state }] })
     expect(screen.getByRole('button', { name: 'Open Work Otari' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -145,7 +142,6 @@ describe('ConnectionsList empty state', () => {
     renderList({ servers: [{ ...server, enabled }] })
     expect(screen.getByRole('button', { name: 'Open Team tools' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
   })
 
   it.each(memoryMcpProviders)('shows the $name logo for its endpoint even when the connection is renamed', (memory) => {

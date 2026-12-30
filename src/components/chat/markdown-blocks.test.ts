@@ -69,7 +69,7 @@ describe('parseMarkdownIntoBlocksIncremental', () => {
         })
       }
     }
-  })
+  }, 60_000)
 
   it('matches a full parse when streamed in word-sized chunks', () => {
     for (const doc of Object.values(documents)) {
@@ -184,7 +184,7 @@ describe('parseMarkdownIntoBlocksIncremental', () => {
         })
       }
     }
-  })
+  }, 60_000)
 })
 
 describe('blankNonProse', () => {

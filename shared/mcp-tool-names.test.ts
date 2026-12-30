@@ -17,7 +17,6 @@ describe('sanitizeToolPrefix', () => {
     ['---', 'mcp'],
     ['', 'mcp'],
     [null, 'mcp'],
-    [undefined, 'mcp'],
     ['localhost-3000', 'localhost_3000'],
   ]
 

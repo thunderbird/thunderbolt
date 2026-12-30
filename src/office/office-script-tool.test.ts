@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterAll, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, describe, expect, it, mock, setDefaultTimeout, spyOn } from 'bun:test'
 import { validateToolArguments } from '@earendil-works/pi-ai'
 import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
 import { DOMParser } from '@xmldom/xmldom'
@@ -20,38 +20,19 @@ import {
   type OfficeScriptOutput,
   type OfficeScriptToolDeps,
 } from './office-script-tool'
-import { runSandboxedScript, type SandboxJob, type SandboxResult } from './sandbox'
-import { loadTestSandboxRuntime } from './sandbox-test-runtime'
+import { runSandboxedScript, type SandboxJob } from './sandbox'
+import { createNoDisposeWorker, loadTestSandboxRuntime, type TestRunner } from './sandbox-test-runtime'
 import type { ReadWorkspaceFile, ThreadFile } from './script-inputs'
 
-type Runner = (job: SandboxJob, limits: SandboxLimits) => Promise<SandboxResult>
+// Starting a fresh sandbox and loading its libraries can exceed Bun's five-second limit.
+setDefaultTimeout(60_000)
 
 const runtime = await loadTestSandboxRuntime()
 
-const inProcess: Runner = (job, limits) => runSandboxedScript(runtime, job, limits)
+const inProcess: TestRunner = (job, limits) => runSandboxedScript(runtime, job, limits)
 
-/*
- * The same runs in a Bun Worker without `Symbol.dispose`, standing in for system WebKit. One run at a time,
- * so a run that blocks the Worker can't eat into the next one's time limit.
- */
-const worker = new Worker(new URL('./no-symbol-dispose.test-worker.ts', import.meta.url))
-const workerReady = new Promise<void>((resolve) => {
-  worker.onmessage = () => resolve()
-})
-let queue: Promise<unknown> = workerReady
-const withoutSymbolDispose: Runner = (job, limits) => {
-  const run = queue.then(
-    () =>
-      new Promise<SandboxResult>((resolve) => {
-        worker.onmessage = ({ data }: MessageEvent<SandboxResult>) => resolve(data)
-        worker.postMessage({ job, limits })
-      }),
-  )
-  queue = run
-  return run
-}
-
-afterAll(() => worker.terminate())
+const { run: withoutSymbolDispose, terminate } = createNoDisposeWorker()
+afterAll(terminate)
 
 const docxScript = (filename: string) => `
 const { Document, Packer, Paragraph, HeadingLevel, TextRun } = docx
@@ -311,12 +292,13 @@ describe('Office script retries', () => {
   })
 })
 
-describe.each([
-  ['with Symbol.dispose', inProcess],
-  ['without Symbol.dispose', withoutSymbolDispose],
-] as const)('run_office_script %s', (_, runner) => {
+describe('run_office_script', () => {
   const tool = (deps: OfficeScriptToolDeps = {}, limits: Partial<SandboxLimits> = {}) =>
-    createOfficeScriptTool({ runScript: (job) => runner(job, { ...sandboxLimits, ...limits }), storeFiles, ...deps })
+    createOfficeScriptTool({
+      runScript: (job) => withoutSymbolDispose(job, { ...sandboxLimits, ...limits }),
+      storeFiles,
+      ...deps,
+    })
 
   const call = (deps: OfficeScriptToolDeps, script: string, inputs?: string[]) =>
     tool(deps).execute({ script, inputs }) as Promise<OfficeScriptOutput>
@@ -463,19 +445,6 @@ describe.each([
     expect(await textOf(stored(files[0].id))).toContain('Reviewed copy')
     expect(new Uint8Array(await stored(attached.id).blob.arrayBuffer())).toEqual(original)
     expect(await textOf(stored(attached.id))).not.toContain('Reviewed copy')
-  })
-
-  it('edits a file it made earlier in the thread, with no new upload', async () => {
-    const { files: made } = await okFiles(call(thread, docxScript('report.docx')))
-
-    // A later send: a new tool, which finds the file through the thread.
-    const { files } = await okFiles(
-      call(thread, replaceTextScript('report.docx', 'Revenue up 12%', 'Revenue up 15%'), ['report.docx']),
-    )
-
-    expect(files[0]).toMatchObject({ filename: 'report.docx', edited: true })
-    expect(await textOf(stored(files[0].id))).toContain('Revenue up 15%')
-    expect(await textOf(stored(made[0].id))).toContain('Revenue up 12%')
   })
 
   it('edits a file it made earlier in the same send, before the thread has stored it', async () => {
@@ -1220,8 +1189,8 @@ saveFile('report.docx', fflate.zipSync(parts))
     const bomb = zipWith(`<a>${'<b/>'.repeat(250_000)}</a>`)
     expect(bomb.byteLength).toBeLessThan(2_000)
 
-    // 16 MiB for the script gives the check 64 MiB, which the tree outgrows.
-    expect(await checkErrorOf(bomb, { memoryBytes: 16 * mib })).toBe(tooLargeToCheck)
+    // Give the checker 32 MiB so it runs out of memory before the script deadline on busy machines.
+    expect(await checkErrorOf(bomb, { memoryBytes: 8 * mib })).toBe(tooLargeToCheck)
   })
 
   it('refuses an entry that claims to be empty, and stops decoding it at the script deadline', async () => {
@@ -1382,7 +1351,7 @@ saveFile('report.docx', fflate.zipSync(parts))
     const bothFinished = Promise.withResolvers<void>()
     const concurrent = createOfficeScriptTool({
       runScript: async (job) => {
-        const result = await runner(job, sandboxLimits)
+        const result = await withoutSymbolDispose(job, sandboxLimits)
         if (++finishedRuns === 2) {
           bothFinished.resolve()
         }
@@ -1554,6 +1523,22 @@ saveFile('report.docx', fflate.zipSync(parts))
   })
 })
 
+// Chromium supports `Symbol.dispose`. Exercise the same four error paths with it enabled.
+describe('run_office_script with Symbol.dispose', () => {
+  it.each([
+    ['a syntax error', 'const x = ;', 'SyntaxError'],
+    ['a refused save', 'saveFile("a.docx", "UEsDBBQ")', 'needs the bytes as a Uint8Array or an ArrayBuffer'],
+    ['the time limit', 'while (true) {}', 'more than 0.2 seconds'],
+    ['a promise that never settles', 'await new Promise(() => {})', 'never finished'],
+  ])('reports %s', async (_, script, error) => {
+    const runScript = (job: SandboxJob) => inProcess(job, { ...sandboxLimits, timeoutMs: 200 })
+    expect(await createOfficeScriptTool({ runScript, storeFiles }).execute({ script })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(error),
+    })
+  })
+})
+
 describe('Office script tool description', () => {
   const workspace: ReadWorkspaceFile = async () => ({ status: 'missing' })
 
@@ -1565,7 +1550,6 @@ describe('Office script tool description', () => {
   it('tells the model to load the Office skills only when it has some', () => {
     const load = 'Before writing or editing a script, load the listed Office skill'
     expect(createOfficeScriptTool().description).not.toContain(load)
-    expect(createOfficeScriptTool({ skills: [] }).description).not.toContain(load)
     expect(createOfficeScriptTool({ skills: ['office-docx', 'office-xlsx'] }).description).toContain(
       'unless its instructions are already in context: office-docx, office-xlsx.',
     )

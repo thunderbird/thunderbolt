@@ -59,7 +59,6 @@ const signed = (token: string) =>
 
 describe.each(upgradeTestDatabases)('upgrading an existing deployment on $name', ({ skip, open }) => {
   if (skip) {
-    it.skip('needs TEST_POSTGRES_URL', () => {})
     return
   }
 

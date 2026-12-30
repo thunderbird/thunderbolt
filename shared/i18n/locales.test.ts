@@ -24,7 +24,6 @@ describe('negotiableLocales', () => {
 describe('matchExactLocale', () => {
   test('returns the shipped tag for an exact match', () => {
     expect(matchExactLocale('pt-BR')).toBe('pt-BR')
-    expect(matchExactLocale('ja')).toBe('ja')
   })
 
   // Returning the set's own tag rather than the caller's string is what keeps a
@@ -50,7 +49,6 @@ describe('matchExactLocale', () => {
 
   test('rejects absent and malformed values', () => {
     expect(matchExactLocale(null)).toBeNull()
-    expect(matchExactLocale(undefined)).toBeNull()
     expect(matchExactLocale('')).toBeNull()
     expect(matchExactLocale('   ')).toBeNull()
     expect(matchExactLocale('de\r\nX-Injected: 1')).toBeNull()

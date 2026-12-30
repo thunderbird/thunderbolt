@@ -229,39 +229,6 @@ describe('useChatAutomation', () => {
     expect(mockChatInstance.regenerate).not.toHaveBeenCalled()
   })
 
-  it('should not trigger if last message is not from user', async () => {
-    const messages: ThunderboltUIMessage[] = [
-      {
-        id: 'msg-1',
-        role: 'assistant',
-        parts: [{ type: 'text', text: 'Hello' }],
-      },
-    ]
-    const mockChatInstance = createMockChatInstance(messages, 'ready')
-    const mockUseChat = createMockUseChat(mockChatInstance)
-
-    // Use the real store and hydrate it with test data
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      mcpClients: [],
-      models: [],
-      selectedModel: null,
-      triggerData: null,
-    })
-
-    renderHook(() => useChatAutomation({ useChat: mockUseChat }), {
-      wrapper: createQueryTestWrapper(),
-    })
-
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    expect(mockChatInstance.regenerate).not.toHaveBeenCalled()
-  })
-
   it('should not trigger multiple times (hasTriggeredRef prevents duplicate triggers)', async () => {
     const messages: ThunderboltUIMessage[] = [
       {
@@ -479,27 +446,6 @@ describe('useChatAutomation', () => {
 
       expect(mockChatInstance.regenerate).toHaveBeenCalledTimes(1)
       expect(warn).not.toHaveBeenCalled()
-      warn.mockRestore()
-    })
-
-    it('sends once the chat is switched to the built-in agent', async () => {
-      const warn = spyOn(console, 'warn').mockImplementation(() => {})
-      const mockChatInstance = setupPrivateAutomationThread(hostedAgent)
-
-      renderHook(() => useChatAutomation({ useChat: createMockUseChat(mockChatInstance) }), {
-        wrapper: createQueryTestWrapper(),
-      })
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-      act(() => {
-        useChatStore.getState().updateSession('thread-1', { selectedAgent: builtInAgent })
-      })
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(mockChatInstance.regenerate).toHaveBeenCalledTimes(1)
       warn.mockRestore()
     })
   })

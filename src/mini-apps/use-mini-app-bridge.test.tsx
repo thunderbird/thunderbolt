@@ -289,15 +289,6 @@ describe('useMiniAppBridge deadlines', () => {
 })
 
 describe('useMiniAppBridge tool discovery', () => {
-  /** Asked once, after the handshake, and only of an app that said it has tools. */
-  it('asks for the tool list when the app declares the capability', async () => {
-    const { posted, handshake } = mountBridge()
-
-    await handshake({ tools: true })
-
-    expect(posted.some((message) => 'method' in message && message.method === 'tools/list')).toBe(true)
-  })
-
   it('does not ask an app that never declared tools', async () => {
     const { posted, handshake } = mountBridge()
 
@@ -331,6 +322,8 @@ describe('useMiniAppBridge tool discovery', () => {
     await elapse(toolsRequestTimeoutMs)
 
     expect(useMiniAppStore.getState().tools).toEqual([])
+    // `invokeTool` stays null until the timed-out discovery publishes its empty list.
+    expect(useMiniAppStore.getState().invokeTool).not.toBeNull()
   })
 
   /**

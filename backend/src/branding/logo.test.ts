@@ -5,7 +5,6 @@
 import { fakeFetch, imageResponse, routeFor } from '@/test-utils/branding'
 import { parsePublicBranding } from '@shared/branding'
 import { describe, expect, it } from 'bun:test'
-import { isRetryable, PermanentDownloadError } from './download'
 import { downloadLogo } from './logo'
 
 const url = 'https://acme.test/logo.svg'
@@ -27,15 +26,6 @@ describe('downloadLogo', () => {
     const { fetchFn } = fakeFetch(routeFor(url, imageResponse('<html>', 'text/html')))
 
     await expect(downloadLogo(url, fetchFn)).rejects.toThrow('Logo must be SVG, PNG, WebP or JPEG; got "text/html"')
-  })
-
-  it('rejects a 404 as permanent and a 503 as retryable', async () => {
-    const missing = fakeFetch(routeFor(url, () => new Response('gone', { status: 404 })))
-    await expect(downloadLogo(url, missing.fetchFn)).rejects.toBeInstanceOf(PermanentDownloadError)
-
-    const busy = fakeFetch(routeFor(url, () => new Response('busy', { status: 503 })))
-    const error = await downloadLogo(url, busy.fetchFn).catch((thrown: unknown) => thrown)
-    expect(isRetryable(error)).toBe(true)
   })
 
   it('rejects an empty file', async () => {

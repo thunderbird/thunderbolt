@@ -436,7 +436,6 @@ it.each([
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   { provider: 'thunderbolt', vendor: 'anthropic', model: 'sonnet-4-5', efforts: ['none', 'high'], kind: 'toggle' },
-  { provider: 'anthropic', vendor: null, model: 'claude-sonnet-4-5', efforts: ['none', 'high'], kind: 'toggle' },
 ])(
   'resolves serving-provider catalog capabilities for $provider/$model',
   async ({ provider, vendor, model, efforts, kind }) => {

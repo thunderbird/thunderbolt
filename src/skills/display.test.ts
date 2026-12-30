@@ -75,8 +75,8 @@ describe('skillMatchesQuery', () => {
   })
 
   it('matches the title-cased fallback display name for label-less legacy rows', () => {
-    // Displayed as "Meeting Notes" — typing "notes" must find it.
-    expect(skillMatchesQuery({ name: 'meeting-notes', label: null }, 'notes')).toBe(true)
+    // Only the display name "Meeting Notes" contains "meeting n".
+    expect(skillMatchesQuery({ name: 'meeting-notes', label: null }, 'meeting n')).toBe(true)
   })
 
   it('returns false when the query appears in neither slug nor display name', () => {

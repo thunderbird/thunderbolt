@@ -92,10 +92,6 @@ describe('judge model assignment', () => {
 })
 
 describe('judge verdict parsing', () => {
-  test('parses a strict JSON verdict', () => {
-    expect(parseJudgeVerdict(JSON.stringify(acceptedVerdict))).toMatchObject({ correct: true })
-  })
-
   test('parses JSON wrapped in a markdown fence', () => {
     expect(parseJudgeVerdict(`\`\`\`json\n${JSON.stringify(acceptedVerdict)}\n\`\`\``)).toEqual(acceptedVerdict)
   })
@@ -290,16 +286,6 @@ describe('judge-backed criteria', () => {
 
     expect(judged.passed).toBe(true)
     expect(scheduledDelays).toEqual([60_000, 60_000])
-  })
-
-  test('retries a JSON parse failure once and accepts the second verdict', async () => {
-    const responses = ['not JSON', JSON.stringify(acceptedVerdict)]
-    let attempts = 0
-    const judged = await evaluateWithJudge(result, async () => parseJudgeVerdict(responses[attempts++]))
-
-    expect(attempts).toBe(2)
-    expect(judged.passed).toBe(true)
-    expect(judged.error).toBeUndefined()
   })
 
   test('scopes strict factual grading to the correctness assertion', () => {

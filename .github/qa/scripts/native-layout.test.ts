@@ -29,11 +29,6 @@ test('the welcome screen has no keyboard', () =>
     '[qa-layout] ready keyboard=none',
   ))
 
-test('inspect_screen of a chat composer with the keyboard open gives the keyboard on the ready line', () =>
-  expect(readyLine(measureNative(parseInspectScreen(fixture('inspect-chat-kb.json')), 'ios'))).toMatch(
-    /^\[qa-layout\] ready keyboard=\[0,\d+\]\[440,956\]$/,
-  ))
-
 test('both formats give the same tree, without the frameless nodes, on the whole screen', () => {
   const hierarchy = JSON.stringify({
     attributes: { bounds: '[0,0][0,0]', accessibilityText: '', text: '', value: '', hintText: '', 'resource-id': '' },

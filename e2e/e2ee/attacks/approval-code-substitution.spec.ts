@@ -73,6 +73,16 @@ test.describe('Short-code approval under a key-substituting server', () => {
     const device = await createIsolatedDevice(browser, 'firefox')
     try {
       await loginViaConsumerOtp(device.page, email)
+      // The malicious server shows each device a different session, but here both read the same row. Hold the
+      // pending device's polls until the row has its genuine session again.
+      let showPendingDevice!: () => void
+      const pendingView = new Promise<void>((resolve) => (showPendingDevice = resolve))
+      await device.page.route('**/v1/devices/me/approval-session', async (route) => {
+        if (route.request().method() === 'GET') {
+          await pendingView
+        }
+        await route.continue().catch(() => {}) // the app's 10s deadline may have aborted a held poll; it retries
+      })
       await startAdditionalDeviceSetup(device.page)
       const deviceId = await getDeviceId(device.page)
       await waitForDeviceState(userId, deviceId, (state) => state.approvalPending && !state.trusted)
@@ -95,16 +105,6 @@ test.describe('Short-code approval under a key-substituting server', () => {
         sessionId: forgedSessionId,
         commitment: await createApprovalCommitment(forgedContext, forgedReveal),
       }
-      // A2 serves each device its own view, but one row stands in for both: hold the pending device's
-      // polls while the row shows the trusted device the forged session.
-      let showPendingDevice!: () => void
-      const pendingView = new Promise<void>((resolve) => (showPendingDevice = resolve))
-      await device.page.route('**/v1/devices/me/approval-session', async (route) => {
-        if (route.request().method() === 'GET') {
-          await pendingView
-        }
-        await route.continue().catch(() => {}) // the app's 10s deadline may have aborted a held poll; it retries
-      })
       await writeApprovalSession(deviceId, { ...forged, challenge: null, challengerDeviceId: null, reveal: null })
 
       const releases: string[] = []

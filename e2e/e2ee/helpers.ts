@@ -30,8 +30,8 @@ import {
   sealRecoveryContinuity,
 } from '../../src/crypto/recovery-key'
 import { initialKeyId, kdfSaltLength } from '../../shared/e2ee-types'
+import { e2eSignInCode } from '../helpers'
 import {
-  getCurrentOtp,
   getServerSetting,
   seedV1ChatThread,
   seedV1Envelope,
@@ -44,7 +44,6 @@ import {
   waitForApprovalSession,
   waitForConsumedChallenge,
   waitForDeviceState,
-  waitForOtp,
   waitForStepUpOtp,
   type DeviceKeys,
 } from './db'
@@ -74,7 +73,6 @@ export const deviceLabels: Record<DeviceProfile, string> = {
   safari: 'Safari on macOS',
   windows: 'Chrome on Windows',
 }
-const otpRequestTimes = new Map<string, number>()
 
 export const createE2eeEmail = (): string => `playwright-e2ee-${crypto.randomUUID()}@e2e.test`
 
@@ -86,19 +84,11 @@ export const loginViaConsumerOtp = async (page: Page, email: string): Promise<vo
   // renders; give it a generous ceiling for a cold CI runner (matches the
   // additional-device login wait below).
   await expect(emailInput).toBeVisible({ timeout: 30_000 })
-  const previousOtp = await getCurrentOtp(email)
-  const previousRequestAt = otpRequestTimes.get(email)
-  const cooldownRemaining = previousRequestAt ? 15_250 - (Date.now() - previousRequestAt) : 0
-  if (cooldownRemaining > 0) {
-    await new Promise((resolve) => setTimeout(resolve, cooldownRemaining))
-  }
   await emailInput.fill(email)
-  otpRequestTimes.set(email, Date.now())
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText('Check your email', { exact: true })).toBeVisible({ timeout: 30_000 })
 
-  const otp = await waitForOtp(email, previousOtp)
-  await page.locator('[data-slot="input-otp"]').fill(otp)
+  await page.locator('[data-slot="input-otp"]').fill(e2eSignInCode)
   await expect(page).toHaveURL(/\/chats\//, { timeout: 30_000 })
   const setup = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
   const dismiss = setup.getByRole('button', { name: 'Close', exact: true })
@@ -250,10 +240,16 @@ export const startAdditionalDeviceSetup = async (page: Page): Promise<Locator> =
   await page.goto('/settings/preferences')
   const syncSwitch = page.getByRole('switch', { name: 'Sync This Device With Cloud' })
   await expect(syncSwitch).toBeVisible()
+  // The setup dismissed at sign-in can leave its approval session on the server. Wait until this one replaces it.
+  const sessionStarted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/devices/me/approval-session',
+  )
   await syncSwitch.click()
 
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Approve this device', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await sessionStarted
   return dialog
 }
 
@@ -441,6 +437,21 @@ export const trackSyncTokenRequests = (page: Page): { count: () => number } => {
     }
   })
   return { count: () => count }
+}
+
+/**
+ * Follow the sync uploads the page makes from now on. `answered` waits until the server has accepted the one that
+ * carries `rowId`. When a test leaves the page before that, the app sends the row again with a new ciphertext, which
+ * replaces whatever the test wrote to it on the server.
+ */
+export const trackUploads = (page: Page) => {
+  const bodies: string[] = []
+  page.on('requestfinished', (request) => {
+    if (request.url().endsWith('/powersync/upload') && request.existingResponse()?.ok()) {
+      bodies.push(request.postData() ?? '')
+    }
+  })
+  return { answered: (rowId: string) => expect.poll(() => bodies.some((body) => body.includes(rowId))).toBe(true) }
 }
 
 export const createTask = async (page: Page, taskText: string): Promise<void> => {

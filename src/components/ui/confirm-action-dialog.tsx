@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
+import { forwardRef, useImperativeHandle, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 
 import {
   AlertDialog,
@@ -34,6 +34,8 @@ type ConfirmActionDialogProps = {
   onConfirm: () => void
   /** Fires on every non-confirm dismissal: Cancel, Escape, and backdrop. */
   onCancel: () => void
+  /** Keep the sheet inside the parent dialog so its focus trap allows text input. */
+  portalContainer?: ComponentProps<typeof MobileActionSheet>['portalContainer']
   /** Extra content between the description and the buttons, such as an optional reason field. */
   children?: ReactNode
 }
@@ -55,6 +57,7 @@ export const ConfirmActionDialog = ({
   isPending = false,
   onConfirm,
   onCancel,
+  portalContainer,
   children,
 }: ConfirmActionDialogProps) => {
   const { t } = useLingui()
@@ -68,6 +71,7 @@ export const ConfirmActionDialog = ({
     return (
       <MobileActionSheet
         open={open}
+        portalContainer={portalContainer}
         onOpenChange={(nextOpen) => !nextOpen && onCancel()}
         // Cancel-first focus so a stray Enter can't destroy anything.
         initialFocus={() => {

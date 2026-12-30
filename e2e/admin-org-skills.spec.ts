@@ -54,10 +54,14 @@ test('an admin adds a skill and a member chat with the built-in agent uses it', 
   adminApi,
   memberPage,
 }) => {
+  // The two streamed replies can take 30 seconds each, on top of setup and sign-in.
+  test.slow()
   const skill = uniqueSkill()
   try {
     await page.goto('/admin/thunderbolt/skills')
     await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible()
+    // An empty list replaces the New Skill button with Create your first skill.
+    await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0)
     await page.getByRole('button', { name: /^(New Skill|Create your first skill)$/ }).click()
     await page.getByRole('textbox', { name: 'Name' }).fill(skill.label)
     await expect(page.getByRole('textbox', { name: 'Slug' })).toHaveValue(skill.name)
@@ -85,45 +89,45 @@ test('an admin adds a skill and a member chat with the built-in agent uses it', 
   }
 })
 
-test("a skill an admin turns off leaves the member's list and slash menu on the next fetch", async ({
-  page,
-  adminApi,
-  memberPage,
-}) => {
-  const [first, second] = [uniqueSkill(), uniqueSkill()]
-  try {
-    for (const skill of [first, second]) {
-      await adminApi.request('POST', 'admin/org-skills', skill)
+test(
+  "a skill an admin turns off leaves the member's list and slash menu on the next fetch",
+  { tag: '@narrow' },
+  async ({ page, adminApi, memberPage }) => {
+    const [first, second] = [uniqueSkill(), uniqueSkill()]
+    try {
+      for (const skill of [first, second]) {
+        await adminApi.request('POST', 'admin/org-skills', skill)
+      }
+
+      const member = await memberPage()
+      await member.page.goto('/settings/skills')
+      await expect(member.page.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible()
+      for (const skill of [first, second]) {
+        await expect(member.page.getByRole('button', { name: `Open ${skill.label}`, exact: true })).toBeVisible()
+      }
+
+      await page.goto('/admin/thunderbolt/skills')
+      const patched = page.waitForResponse(
+        (response) => response.request().method() === 'PATCH' && response.url().includes('/admin/org-skills/'),
+      )
+      await page.getByRole('switch', { name: `Disable ${first.label}` }).click()
+      expect((await patched).ok()).toBe(true)
+
+      // The table keeps the old rows across a reload, so wait for the fetch that replaces them.
+      const fetched = member.page.waitForResponse(
+        (response) => response.request().method() === 'GET' && response.url().endsWith('/v1/org/resources'),
+      )
+      await member.page.reload()
+      expect((await fetched).ok()).toBe(true)
+      await expect(member.page.getByRole('button', { name: `Open ${second.label}`, exact: true })).toBeVisible()
+      await expect(member.page.getByRole('button', { name: `Open ${first.label}`, exact: true })).toHaveCount(0)
+
+      await openChat(member.page)
+      const slash = await openSlashMenu(member.page, 'e2e-org-')
+      await expect(slash.getByRole('option', { name: new RegExp(second.label) })).toBeVisible()
+      await expect(slash.getByRole('option', { name: new RegExp(first.label) })).toHaveCount(0)
+    } finally {
+      await removeSkills(adminApi, [first.name, second.name])
     }
-
-    const member = await memberPage()
-    await member.page.goto('/settings/skills')
-    await expect(member.page.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible()
-    for (const skill of [first, second]) {
-      await expect(member.page.getByRole('button', { name: `Open ${skill.label}`, exact: true })).toBeVisible()
-    }
-
-    await page.goto('/admin/thunderbolt/skills')
-    const patched = page.waitForResponse(
-      (response) => response.request().method() === 'PATCH' && response.url().includes('/admin/org-skills/'),
-    )
-    await page.getByRole('switch', { name: `Disable ${first.label}` }).click()
-    expect((await patched).ok()).toBe(true)
-
-    // The table keeps the old rows across a reload, so wait for the fetch that replaces them.
-    const fetched = member.page.waitForResponse(
-      (response) => response.request().method() === 'GET' && response.url().endsWith('/v1/org/resources'),
-    )
-    await member.page.reload()
-    expect((await fetched).ok()).toBe(true)
-    await expect(member.page.getByRole('button', { name: `Open ${second.label}`, exact: true })).toBeVisible()
-    await expect(member.page.getByRole('button', { name: `Open ${first.label}`, exact: true })).toHaveCount(0)
-
-    await openChat(member.page)
-    const slash = await openSlashMenu(member.page, 'e2e-org-')
-    await expect(slash.getByRole('option', { name: new RegExp(second.label) })).toBeVisible()
-    await expect(slash.getByRole('option', { name: new RegExp(first.label) })).toHaveCount(0)
-  } finally {
-    await removeSkills(adminApi, [first.name, second.name])
-  }
-})
+  },
+)

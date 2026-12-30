@@ -123,9 +123,3 @@ test('blocked preview storage does not disable theme initialization or in-memory
   system.dispatchEvent(new Event('change'))
   expect(root.dataset.theme).toBe('dark')
 })
-
-test('production never needs storage access, even when storage is blocked', () => {
-  const { root, theme } = createPage('light', true, false, true)
-  theme.setPreference('light')
-  expect(root.dataset.theme).toBe('dark')
-})

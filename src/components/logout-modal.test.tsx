@@ -81,11 +81,6 @@ describe('LogoutModal', () => {
       expect(screen.queryByText('Log out')).not.toBeInTheDocument()
     })
 
-    it('displays description text', () => {
-      renderModal()
-      expect(screen.getByText('What would you like to do with your local data?')).toBeInTheDocument()
-    })
-
     it('displays both data options', () => {
       renderModal()
       expect(screen.getByText('Leave data on device')).toBeInTheDocument()
@@ -445,9 +440,11 @@ describe('LogoutModal', () => {
       // Select delete option
       fireEvent.click(deleteOption)
 
-      // Close and reopen - selection should reset via onOpenChange handler
-      // The component resets selectedOption to 'keep' when newOpen is false
-      expect(mockOnOpenChange).not.toHaveBeenCalled()
+      // The modal stays mounted (open is still true), so closing must restore the default itself
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(
+        screen.getByText('Leave data on device').closest('button')!.querySelector('.bg-primary'),
+      ).toBeInTheDocument()
     })
   })
 })

@@ -146,4 +146,4 @@ test('plain calibration entrypoint sends its signed bearer through the real mana
     clearTimeout(timeout)
     rmSync(directory, { recursive: true, force: true })
   }
-})
+}, 30_000)

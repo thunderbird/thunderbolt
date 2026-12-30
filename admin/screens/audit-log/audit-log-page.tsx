@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { ScrollText } from 'lucide-react'
-import { useRef } from 'react'
+import { startTransition, useDeferredValue, useOptimistic } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -28,22 +28,37 @@ export const AuditLogPage = () => {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const page = useResourcePageState()
-  const { q, ...filters } = parseAuditLogSearch(params)
+  // A second filter can change before the URL updates. Apply it to the latest selection.
+  const [search, setWritten] = useOptimistic(parseAuditLogSearch(params))
+  const { q, ...filters } = search
   const searched = useDebounce(q, searchDebounceMs)
   // The server knows action codes, not the labels this locale shows, so the search's matching codes go with it.
   const query = { ...filters, q: searched, qActions: searched ? matchAuditActions(i18n, searched) : undefined }
-  const go = (next: AuditLogFilters) => navigate(auditLogPath(next), { replace: true })
-  // The URL lags a render behind a pick, so a quick second pick composes onto the last filters written.
-  const latest = useRef(filters)
-  latest.current = filters
-  const setFilters = (next: AuditLogFilters | ((latest: AuditLogFilters) => AuditLogFilters)) => {
-    const resolved = typeof next === 'function' ? next(latest.current) : next
-    latest.current = resolved
-    go({ ...resolved, q })
-  }
+  const go = (next: AuditLogFilters) =>
+    startTransition(() => {
+      setWritten(next)
+      navigate(auditLogPath(next), { replace: true })
+    })
+  const setFilters = (next: AuditLogFilters) => go({ ...next, q })
   const setSearch = (value: string) => go({ ...filters, q: value.trim() || undefined })
   const isFiltered = Object.values(query).some(Boolean)
   const list = useAuditEventList(query)
+  // Keep typing and filter changes responsive while React renders the rows.
+  const rows = useDeferredValue(
+    <AuditEventList
+      filters={query}
+      selection={{ selectedId: page.selectedId, onSelect: page.requestSelect }}
+      empty={
+        isFiltered ? (
+          <SettingsNoResults>
+            <Trans>No matching events.</Trans>
+          </SettingsNoResults>
+        ) : (
+          <EmptyState icon={ScrollText} title={t`No events yet`} />
+        )
+      }
+    />,
+  )
 
   return (
     <AdminPage
@@ -57,19 +72,7 @@ export const AuditLogPage = () => {
       }
     >
       <AuditLogFilterChips filters={filters} onChange={setFilters} />
-      <AuditEventList
-        filters={query}
-        selection={{ selectedId: page.selectedId, onSelect: page.requestSelect }}
-        empty={
-          isFiltered ? (
-            <SettingsNoResults>
-              <Trans>No matching events.</Trans>
-            </SettingsNoResults>
-          ) : (
-            <EmptyState icon={ScrollText} title={t`No events yet`} />
-          )
-        }
-      />
+      {rows}
     </AdminPage>
   )
 }

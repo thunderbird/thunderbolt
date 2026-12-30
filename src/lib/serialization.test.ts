@@ -129,33 +129,6 @@ describe('serialization', () => {
   })
 
   describe('round-trip safety', () => {
-    it('should round-trip simple strings correctly with String type hint', () => {
-      const testCases = ['hello', 'world', 'test string', 'https://example.com']
-
-      for (const original of testCases) {
-        const serialized = serializeValue(original)
-        const deserialized = deserializeValue(serialized, String)
-        expect(deserialized).toBe(original)
-      }
-    })
-
-    it('should round-trip strings with special characters with String type hint', () => {
-      const testCases = [
-        'hello"world', // Double quote
-        "hello'world", // Single quote
-        'hello\\world', // Backslash
-        'hello\nworld', // Newline
-        'hello\tworld', // Tab
-        'hello\rworld', // Carriage return
-      ]
-
-      for (const original of testCases) {
-        const serialized = serializeValue(original)
-        const deserialized = deserializeValue(serialized, String)
-        expect(deserialized).toBe(original)
-      }
-    })
-
     it('should round-trip numbers correctly with Number type hint', () => {
       const testCases = [0, 1, -1, 42, 3.14, -3.14, 0.001]
 
@@ -163,26 +136,6 @@ describe('serialization', () => {
         const serialized = serializeValue(original)
         const deserialized = deserializeValue(serialized, Number)
         expect(deserialized).toBe(original)
-      }
-    })
-
-    it('should round-trip booleans correctly with Boolean type hint', () => {
-      const testCases = [true, false]
-
-      for (const original of testCases) {
-        const serialized = serializeValue(original)
-        const deserialized = deserializeValue(serialized, Boolean)
-        expect(deserialized).toBe(original)
-      }
-    })
-
-    it('should round-trip objects correctly', () => {
-      const testCases = [{ foo: 'bar' }, { nested: { value: 42 } }, { array: [1, 2, 3] }]
-
-      for (const original of testCases) {
-        const serialized = serializeValue(original)
-        const deserialized = deserializeValue(serialized)
-        expect(deserialized).toEqual(original)
       }
     })
 

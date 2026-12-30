@@ -60,6 +60,8 @@ test('chats and model reasoning preferences sync between devices without reloadi
     await expect(firstSelector).toHaveAttribute('title', 'Reasoning effort: Medium')
     await firstSelector.click()
     const firstEffort = page.getByRole('slider', { name: 'Reasoning effort' })
+    // The label can show the default while the slider is still loading the saved preference.
+    await expect(firstEffort).toBeEnabled()
     await firstEffort.press('ArrowRight')
     await expect(firstSelector).toHaveAttribute('title', 'Reasoning effort: High')
     await expect(firstEffort).toBeEnabled()
@@ -69,6 +71,7 @@ test('chats and model reasoning preferences sync between devices without reloadi
     // The second device changes the same model in its own, unrelated chat.
     await secondSelector.click()
     const secondEffort = secondPage.getByRole('slider', { name: 'Reasoning effort' })
+    await expect(secondEffort).toBeEnabled()
     await secondEffort.press('ArrowLeft')
     await expect(secondSelector).toHaveAttribute('title', 'Reasoning effort: Medium')
     await expect(secondEffort).toBeEnabled()
@@ -77,10 +80,10 @@ test('chats and model reasoning preferences sync between devices without reloadi
 
     const title = `Sync check ${crypto.randomUUID().slice(0, 8)}`
     await sendChatPrompt(page, title)
-    await expect(page.getByText(fakeProviderReply)).toBeVisible()
-
+    // The app saves the new chat before it asks the provider to reply.
     await openSidebarOnMobile(secondPage)
     await expect(secondPage.getByText(title, { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(fakeProviderReply)).toBeVisible()
 
     // A chat file from another account reuses this chat's id. The import keeps it apart under ids of its own, and
     // those reach the other device; the original ids would have overwritten this chat instead.
@@ -120,10 +123,10 @@ test('chats and model reasoning preferences sync between devices without reloadi
     await page.goto('/chats/new')
     const secondTitle = `Second chat ${crypto.randomUUID().slice(0, 8)}`
     await sendChatPrompt(page, secondTitle)
+    await expect(secondPage.getByText(secondTitle, { exact: true })).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(fakeProviderReply)).toBeVisible()
     await expect(page).toHaveURL(/\/chats\/(?!new$)[^/]+$/)
     const secondChatId = new URL(page.url()).pathname.split('/').pop()
-    await expect(secondPage.getByText(secondTitle, { exact: true })).toBeVisible({ timeout: 60_000 })
 
     const projectName = `Backup project ${crypto.randomUUID().slice(0, 8)}`
     const backupTitle = `Backup chat ${crypto.randomUUID().slice(0, 8)}`

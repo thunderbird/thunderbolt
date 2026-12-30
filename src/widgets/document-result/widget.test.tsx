@@ -69,7 +69,7 @@ describe('DocumentResultWidget', () => {
         <DocumentResultWidget name="a.pdf" fileId="f" />
       </ContentViewProvider>,
     )
-    expect(screen.getByRole('button').querySelector('svg')).toBeInTheDocument()
+    expect(screen.getByRole('button').querySelector('svg.lucide-file-type-corner')).toBeInTheDocument()
     unmount()
 
     // DOCX
@@ -78,6 +78,6 @@ describe('DocumentResultWidget', () => {
         <DocumentResultWidget name="a.docx" fileId="f" />
       </ContentViewProvider>,
     )
-    expect(screen.getByRole('button').querySelector('svg')).toBeInTheDocument()
+    expect(screen.getByRole('button').querySelector('svg.lucide-file-text')).toBeInTheDocument()
   })
 })

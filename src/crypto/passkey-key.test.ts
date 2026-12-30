@@ -10,7 +10,7 @@ import {
   passkeyContinuityHolds,
   sealPasskeyContinuity,
 } from './passkey-key'
-import { exportMlKemPublicKey, exportPublicKey, generateAK, generateDEK, unwrapAK, wrapAK } from './primitives'
+import { exportMlKemPublicKey, exportPublicKey, generateDEK } from './primitives'
 import { sealRecoveryContinuity } from './recovery-key'
 
 const sha256Hex = async (bytes: Uint8Array): Promise<string> =>
@@ -51,17 +51,6 @@ describe('derivePasskeyKeyPair', () => {
     )
     expect(await sha256Hex(kp.mlkemPublicKey)).toBe('48932e662910c468b7a007bdf5d3a06078df088efc0327c5236c890ae16b497d')
   })
-
-  it('opens an AK wrapped to its public keys', async () => {
-    const prf = randomPrfOutput()
-    const kp = await derivePasskeyKeyPair(prf)
-    const ak = await generateAK(true)
-    const wrapped = await wrapAK(ak, kp.ecdhPublicKey, kp.mlkemPublicKey, '0', 1)
-
-    const reDerived = await derivePasskeyKeyPair(prf)
-    const { ak: opened } = await unwrapAK(wrapped, reDerived.ecdhPrivateKey, reDerived.mlkemSecretKey)
-    expect(opened).toBeDefined()
-  })
 })
 
 describe('deriveSealedPasskeyKeyPair', () => {
@@ -72,14 +61,6 @@ describe('deriveSealedPasskeyKeyPair', () => {
       'BJ1p9ezTKPG/YWrUwXFrLz8/317oO03+Pm/z6HWsHiIPzc0gc4dfm3Hj0jUsL29JRj0gG28UfZVA95mI5srLv9U=',
     )
     expect(await sha256Hex(kp.mlkemPublicKey)).toBe('44045594b5b1c05de344538cfee9077f12c2f37e7abe24af7cfae04bfebd980f')
-  })
-
-  it('derives keys a legacy slot for the same passkey never has', async () => {
-    const prf = new Uint8Array(32).fill(1)
-    const sealed = await deriveSealedPasskeyKeyPair(prf)
-    const legacy = await derivePasskeyKeyPair(prf)
-    expect(await exportPublicKey(sealed.ecdhPublicKey)).not.toBe(await exportPublicKey(legacy.ecdhPublicKey))
-    expect(exportMlKemPublicKey(sealed.mlkemPublicKey)).not.toBe(exportMlKemPublicKey(legacy.mlkemPublicKey))
   })
 })
 

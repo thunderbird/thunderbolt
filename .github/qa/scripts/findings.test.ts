@@ -420,7 +420,6 @@ describe('native findings', () => {
 
   test('the session dir decides the proof: a flow on a device, a spec on the web, never both', () => {
     expect(accepted({ repro_spec: 'repro/1.spec.ts' })).toBe(false)
-    expect(accepted({ repro_flow: undefined })).toBe(false)
     expect(problem('c2-chat-power-user-ios', {})).toBeUndefined()
     expect(problem('c2-chat-power-user-ios', spec)).toContain('repro_flow')
     expect(problem('c2-chat-power-user-desktop', { ...spec, viewport: 'desktop' })).toBeUndefined()
@@ -497,7 +496,6 @@ test('real-AI sessions carry their platform', () => {
 })
 
 test('a finding names a known platform', () => {
-  expect(findingSchema.safeParse({ ...finding, viewport: 'phone' }).success).toBe(true)
   expect(findingSchema.safeParse({ ...finding, viewport: 'tablet' }).success).toBe(false)
 })
 

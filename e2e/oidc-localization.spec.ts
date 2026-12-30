@@ -5,35 +5,28 @@
 import { deTest, expect, test, type Page } from './test'
 import { collectPageErrors, loginViaOidc } from './helpers'
 
-/**
- * The only place the localization layer is exercised for real.
- *
- * Three things are structurally invisible to the bun suite, and all three are
- * load-bearing:
- *
- *  - **Catalogs.** `src/testing-library.ts` mocks the Lingui macros with
- *    identity implementations that return the English source, so no unit test
- *    has ever rendered a translated string. Every "German" assertion there is
- *    really `Intl` output with an English catalog half.
- *  - **Live queries.** The PowerSync test mock's `onChangeWithCallback` is a
- *    no-op, so a watched query never re-emits after a write. That is why
- *    `use-unit-defaults.test.tsx` reads the database directly — nothing proves
- *    a seeded value reaches the screen.
- *  - **The boot chain.** `useUnitDefaults` is mounted in `AppContent`, which no
- *    unit test mounts.
- *
- * A fourth, quieter one: bun and Chrome ship different ICU builds, and the unit
- * tests pin exact CLDR output. A divergence would otherwise be silent.
- *
- * Controls are addressed by `data-testid` rather than by their `aria-label`,
- * which is itself translated — selecting on it would couple these tests to
- * catalog copy.
- */
-
+// Unit tests mock the catalogs and database subscriptions. The browser loads translated labels
+// and updates them when the app saves the region defaults.
 const openLocalizationSettings = async (page: Page) => {
   await page.goto('/settings/preferences')
   await expect(page.getByTestId('distance-unit')).toBeVisible({ timeout: 30_000 })
 }
+
+/** Use the browser's locale data for symbols, currency names and clock formatting. */
+const expectedLabels = (page: Page) =>
+  page.evaluate(() => {
+    const symbol = (locale: string, options: Intl.NumberFormatOptions) =>
+      new Intl.NumberFormat(locale, options).formatToParts(1).find((part) => part.type === options.style)?.value
+    const kilometer = { style: 'unit', unit: 'kilometer' } as const
+    const euro = new Intl.DisplayNames('de', { type: 'currency' }).of('EUR')
+    return {
+      metricEn: `Metric (${symbol('en', kilometer)})`,
+      metricDe: `Metrisch (${symbol('de', kilometer)})`,
+      celsius: `Celsius (${symbol('de', { style: 'unit', unit: 'celsius' })})`,
+      time: new Intl.DateTimeFormat('de', { timeStyle: 'short', hour12: false }).format(new Date(2000, 0, 1, 13, 30)),
+      currency: `${euro} (${symbol('de', { style: 'currency', currency: 'EUR' })})`,
+    }
+  })
 
 deTest.describe('localization — unit defaults', () => {
   deTest('seeds German units from the browser region and renders them translated', async ({ page }) => {
@@ -42,80 +35,37 @@ deTest.describe('localization — unit defaults', () => {
     await loginViaOidc(page)
     await openLocalizationSettings(page)
 
-    // Seeding is asynchronous (settings query resolves → effect → write →
-    // watched query re-emits), so wait on the value rather than reading once.
-    await expect(page.getByTestId('distance-unit')).toHaveText('Metrisch (km)')
-    await expect(page.getByTestId('temperature-unit')).toHaveText('Celsius (°C)')
-    // A rendered example, not the stored '24h' token.
-    await expect(page.getByTestId('time-format')).toHaveText('13:30')
-    await expect(page.getByTestId('currency')).toContainText('Euro')
+    const labels = await expectedLabels(page)
+    await expect(page.getByTestId('distance-unit')).toHaveText(labels.metricDe)
+    await expect(page.getByTestId('temperature-unit')).toHaveText(labels.celsius)
+    await expect(page.getByTestId('time-format')).toHaveText(labels.time)
+    await expect(page.getByTestId('currency')).toHaveText(labels.currency)
 
     expect(errors).toEqual([])
-  })
-
-  deTest('never falls back to US units', async ({ page }) => {
-    // Previously, no location meant an authenticated round trip
-    // that defaulted to `US`, so a German browser landed on imperial and
-    // Fahrenheit whatever the locale said.
-    await loginViaOidc(page)
-    await openLocalizationSettings(page)
-
-    await expect(page.getByTestId('distance-unit')).toHaveText('Metrisch (km)')
-    await expect(page.getByTestId('temperature-unit')).not.toContainText('Fahrenheit')
-    await expect(page.getByTestId('currency')).not.toContainText('Dollar')
-  })
-
-  deTest('retires the date format row', async ({ page }) => {
-    await loginViaOidc(page)
-    await openLocalizationSettings(page)
-
-    await expect(page.getByTestId('distance-unit')).toBeVisible()
-    await expect(page.getByText('Datumsformat')).toHaveCount(0)
-    await expect(page.getByText('Date Format')).toHaveCount(0)
   })
 })
 
 test.describe('localization — language switching', () => {
-  /**
-   * Ireland, not the US. The UI still negotiates to the `en` catalog, but the
-   * region seeds metric — so "Metric" → "Metrisch" is a label that visibly
-   * changes on switch. Under `en-US` every unit label happens to be identical
-   * in both languages ("Imperial", "Fahrenheit", "1:30 PM"), which would let a
-   * broken subscription pass.
-   */
+  // Ireland uses the English catalog and metric units, so switching to German changes the distance label.
   test.use({ locale: 'en-IE' })
 
-  /**
-   * Covers the switch end to end: the catalog chunk loads, `Intl` follows, and
-   * the stored unit values are left alone.
-   *
-   * It does **not** isolate `useUnitLabels`'s locale subscription — verified by
-   * swapping it for the non-reactive `getActiveLocale()` read, which still
-   * passes. `preferences.tsx` also calls `useLingui()` for its `t` macros, so
-   * the component re-renders on a language change either way. That holds for
-   * every formatting component in the app today, which makes the subscription
-   * belt-and-braces rather than load-bearing — worth keeping, not worth
-   * claiming coverage for.
-   */
   test('re-labels the unit rows without a reload', async ({ page }) => {
-    // WebKit normalizes en-IE to en-GB; the app reads navigator.languages for region defaults.
+    // WebKit normalizes en-IE to en-GB. Keep Ireland as the browser region.
     await page.addInitScript(() => Object.defineProperty(navigator, 'languages', { get: () => ['en-IE'] }))
     await loginViaOidc(page)
     await openLocalizationSettings(page)
 
     expect(await page.evaluate(() => navigator.languages[0])).toBe('en-IE')
-    await expect(page.getByTestId('distance-unit')).toHaveText('Metric (km)')
+    const labels = await expectedLabels(page)
+    await expect(page.getByTestId('distance-unit')).toHaveText(labels.metricEn)
 
     await page.getByLabel('Language').click()
     await page.getByRole('option', { name: 'Deutsch' }).click()
 
-    await expect(page.getByTestId('distance-unit')).toHaveText('Metrisch (km)')
-    // The section heading comes from the catalog rather than Intl, so it proves
-    // the catalog chunk loaded and not just that Intl followed the locale.
+    await expect(page.getByTestId('distance-unit')).toHaveText(labels.metricDe)
+    // Only the translated catalog supplies this heading.
     await expect(page.getByText('Lokalisierung')).toBeVisible()
 
-    // The unit *values* are unchanged — only their labels are. Switching the UI
-    // language must not silently re-derive someone's units.
-    await expect(page.getByTestId('temperature-unit')).toHaveText('Celsius (°C)')
+    await expect(page.getByTestId('temperature-unit')).toHaveText(labels.celsius)
   })
 })

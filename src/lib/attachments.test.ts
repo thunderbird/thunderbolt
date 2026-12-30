@@ -153,13 +153,6 @@ describe('hydrateAttachmentsAsFileParts — history reduction', () => {
     expect(texts(result[2])).toEqual(['and this', '[Attachment: "data.csv"]\n\nEXTRACTED'])
   })
 
-  test('the latest turn still delivers its attachment in full (here: csv as text)', async () => {
-    const result = await hydrateAttachmentsAsFileParts(conversation(), deps)
-    const u2 = result[2]
-
-    expect(texts(u2)).toEqual(['and this', '[Attachment: "data.csv"]\n\nEXTRACTED'])
-  })
-
   test('an image on the latest turn would NOT be reduced (kept for full native delivery)', async () => {
     // Image as the current turn: no text/images transformer → falls through to native bytes,
     // i.e. it is NOT turned into a placeholder (that only happens once it's historical).

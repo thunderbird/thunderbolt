@@ -234,15 +234,6 @@ describe('SourceCard', () => {
       expect(screen.getByRole('listitem')).toHaveClass('custom-class')
     })
 
-    it('should have proper card styling', () => {
-      renderWithProvider(<SourceCard source={mockSource} />)
-
-      const card = screen.getByRole('listitem')
-      expect(card).toHaveClass('flex')
-      expect(card).toHaveClass('flex-col')
-      expect(card).toHaveClass('cursor-pointer')
-    })
-
     it('should display colored badge when derived favicon fails to load', () => {
       const sourceWithoutFavicon = { ...mockSource, favicon: undefined, siteName: 'Apple' }
       const { container } = renderWithProvider(<SourceCard source={sourceWithoutFavicon} />)

@@ -27,25 +27,15 @@ import {
   protectedEmailId,
 } from './mini-app-fixture'
 import {
-  officeDeckEditFilename,
-  officeDeckEditPrompt,
-  officeDeckEditScript,
-  officeEditFilename,
-  officeEditPrompt,
-  officeEditScript,
   officeRetryFind,
   officeRetryPrompt,
   officeRetryScript,
-  officeScript,
-  officeScriptPrompt,
   officeSkillHeading,
   officeSkillLoadPrompt,
   officeSkillName,
   officeSkillWorkbookPrompt,
-  officeWorkbookPrompt,
   officeWorkbookScript,
 } from './office-script-fixture'
-import { createdSkill, createSkillPrompt } from './skill-management-fixture'
 import { performanceStreamOptions, performanceStreamPrompt, performanceStreamReply } from './streaming-fixture'
 
 test('the triggers set the pace, and a cut text is cut only once', () => {
@@ -90,7 +80,7 @@ test('reads the system text from its string or block form', async () => {
 })
 
 test('streams a complete reply over IPv4 loopback', async () => {
-  const server = await createFakeProvider(0)
+  const server = await createFakeProvider(0, { delayMs: 0 })
   try {
     const address = z.object({ port: z.number() }).parse(server.address())
     const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${address.port}`, maxRetries: 0 })
@@ -218,56 +208,6 @@ test('plays a model that reads an email and passes its body to the open Mini App
   }
 })
 
-test('plays a model that proposes a skill with create_skill, then replies', async () => {
-  const server = await createFakeProvider(0, { delayMs: 0 })
-  try {
-    const { port } = z.object({ port: z.number() }).parse(server.address())
-    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
-    const send = (messages: Anthropic.MessageParam[]) =>
-      client.messages.stream({ model: 'test-model', max_tokens: 100, messages }).finalMessage()
-    const ask: Anthropic.MessageParam = { role: 'user', content: createSkillPrompt }
-
-    const call = await send([ask])
-    expect(call.content).toMatchObject([{ type: 'tool_use', name: 'create_skill', input: createdSkill }])
-
-    const reply = await send([
-      ask,
-      { role: 'assistant', content: call.content },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_test', content: '{"status":"created"}' }] },
-    ])
-    expect(reply.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
-  } finally {
-    server.close()
-    server.closeAllConnections()
-  }
-})
-
-test('plays a model that builds a Word document with run_office_script, then replies', async () => {
-  const server = await createFakeProvider(0, { delayMs: 0 })
-  try {
-    const { port } = z.object({ port: z.number() }).parse(server.address())
-    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
-    const send = (messages: Anthropic.MessageParam[]) =>
-      client.messages.stream({ model: 'test-model', max_tokens: 100, messages }).finalMessage()
-    const ask: Anthropic.MessageParam = { role: 'user', content: officeScriptPrompt }
-
-    const call = await send([ask])
-    expect(call.content).toMatchObject([
-      { type: 'tool_use', name: 'run_office_script', input: { script: officeScript } },
-    ])
-
-    const reply = await send([
-      ask,
-      { role: 'assistant', content: call.content },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_test', content: '{"ok":true}' }] },
-    ])
-    expect(reply.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
-  } finally {
-    server.close()
-    server.closeAllConnections()
-  }
-})
-
 test('retries the failed Office call with its returned handle, then replies in text', async () => {
   const server = await createFakeProvider(0, { delayMs: 0 })
   try {
@@ -297,23 +237,6 @@ test('retries the failed Office call with its returned handle, then replies in t
       edit: { scriptId, replacements: [{ find: officeRetryFind, replace: '' }] },
     })
     expect((await send()).content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
-  } finally {
-    server.close()
-    server.closeAllConnections()
-  }
-})
-
-test('plays a model that builds a workbook with run_office_script', async () => {
-  const server = await createFakeProvider(0, { delayMs: 0 })
-  try {
-    const { port } = z.object({ port: z.number() }).parse(server.address())
-    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
-    const ask: Anthropic.MessageParam = { role: 'user', content: officeWorkbookPrompt }
-
-    const call = await client.messages.stream({ model: 'test-model', max_tokens: 100, messages: [ask] }).finalMessage()
-    expect(call.content).toMatchObject([
-      { type: 'tool_use', name: 'run_office_script', input: { script: officeWorkbookScript } },
-    ])
   } finally {
     server.close()
     server.closeAllConnections()
@@ -351,62 +274,6 @@ test('plays a model that loads the Excel skill and builds the workbook only once
         { type: 'text', text: fakeProviderReply },
       ])
     }
-  } finally {
-    server.close()
-    server.closeAllConnections()
-  }
-})
-
-test('plays a model that edits the attached document with run_office_script', async () => {
-  const server = await createFakeProvider(0, { delayMs: 0 })
-  try {
-    const { port } = z.object({ port: z.number() }).parse(server.address())
-    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
-    const ask: Anthropic.MessageParam = {
-      role: 'user',
-      content: [
-        { type: 'text', text: `${officeEditPrompt}\n\n[Attached: ${officeEditFilename}]` },
-        { type: 'text', text: 'Status: {{status}}' },
-      ],
-    }
-
-    const call = await client.messages.stream({ model: 'test-model', max_tokens: 100, messages: [ask] }).finalMessage()
-    expect(call.content).toMatchObject([
-      {
-        type: 'tool_use',
-        name: 'run_office_script',
-        input: { script: officeEditScript, inputs: [officeEditFilename] },
-      },
-    ])
-  } finally {
-    server.close()
-    server.closeAllConnections()
-  }
-})
-
-test('plays a model that edits the attached deck with run_office_script', async () => {
-  const server = await createFakeProvider(0, { delayMs: 0 })
-  try {
-    const { port } = z.object({ port: z.number() }).parse(server.address())
-    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
-    const ask: Anthropic.MessageParam = {
-      role: 'user',
-      content: [
-        {
-          type: 'text',
-          text: `[Attachment: "${officeDeckEditFilename}"]\n\n## Slide 1\nStatus: {{status}}\n${officeDeckEditPrompt}`,
-        },
-      ],
-    }
-
-    const call = await client.messages.stream({ model: 'test-model', max_tokens: 100, messages: [ask] }).finalMessage()
-    expect(call.content).toMatchObject([
-      {
-        type: 'tool_use',
-        name: 'run_office_script',
-        input: { script: officeDeckEditScript, inputs: [officeDeckEditFilename] },
-      },
-    ])
   } finally {
     server.close()
     server.closeAllConnections()

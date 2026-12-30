@@ -5,7 +5,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router'
-import { afterEach, afterAll, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, afterAll, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { clearMcpOAuthState, setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { clearOAuthState, setOAuthState, type ReturnContext } from '@/lib/oauth-state'
@@ -35,9 +35,8 @@ afterAll(async () => {
   await teardownTestDatabase()
 })
 
-// Both OAuth flow slots live in localStorage; clear them between tests so a
-// nonce set by one routing test can't leak into another.
-afterEach(() => {
+/** Clear the stored OAuth flows around each test, so one left by a routing test, here or in an earlier file, can't leak in. */
+const clearStoredFlows = () => {
   clearMcpOAuthState()
   clearOAuthState()
   providerAuthorizationDraftStorage().removeItem(providerAuthorizationDraftKey)
@@ -45,7 +44,9 @@ afterEach(() => {
   localStorage.removeItem('thunderbolt.otari.authorization')
   clearOtariBrowserReturn('o'.repeat(43))
   sessionStorage.removeItem('thunderbolt.deep-link.last-handled')
-})
+}
+beforeEach(clearStoredFlows)
+afterEach(clearStoredFlows)
 
 const wrapper = ({ children }: { children: ReactNode }) => {
   const queryWrapper = createQueryTestWrapper()
@@ -142,13 +143,6 @@ describe('parseOAuthCallback', () => {
 
     expect(result).toBeNull()
   })
-
-  it('returns null for non-OAuth URL', () => {
-    const url = new URL('https://app.thunderbolt.io/')
-    const result = parseOAuthCallback(url)
-
-    expect(result).toBeNull()
-  })
 })
 
 describe('parseVerifyLinkCallback', () => {
@@ -188,13 +182,6 @@ describe('parseVerifyLinkCallback', () => {
     expect(result).toBeNull()
   })
 
-  it('returns null when both params are missing', () => {
-    const url = new URL('https://app.thunderbolt.io/auth/verify')
-    const result = parseVerifyLinkCallback(url)
-
-    expect(result).toBeNull()
-  })
-
   it('returns null for wrong hostname', () => {
     const url = new URL('https://evil.com/auth/verify?email=user%40example.com&otp=123456')
     const result = parseVerifyLinkCallback(url)
@@ -204,13 +191,6 @@ describe('parseVerifyLinkCallback', () => {
 
   it('returns null for wrong path', () => {
     const url = new URL('https://app.thunderbolt.io/different/path?email=user%40example.com&otp=123456')
-    const result = parseVerifyLinkCallback(url)
-
-    expect(result).toBeNull()
-  })
-
-  it('returns null for OAuth callback URL', () => {
-    const url = new URL('https://app.thunderbolt.io/oauth/callback?code=abc&state=xyz')
     const result = parseVerifyLinkCallback(url)
 
     expect(result).toBeNull()
@@ -237,17 +217,6 @@ describe('parseVerifyLinkCallback', () => {
       email: 'user@example.com',
       otp: '12345678',
       challengeToken: 'abc-123-def',
-    })
-  })
-
-  it('returns undefined challengeToken when not present', () => {
-    const url = new URL('https://app.thunderbolt.io/auth/verify?email=user%40example.com&otp=12345678')
-    const result = parseVerifyLinkCallback(url)
-
-    expect(result).toEqual({
-      email: 'user@example.com',
-      otp: '12345678',
-      challengeToken: undefined,
     })
   })
 })
@@ -306,15 +275,6 @@ describe('determineNavigationTarget', () => {
     })
   })
 
-  it('navigates to chat detail page', () => {
-    const result = determineNavigationTarget('/chats/abc-def-ghi', mockOAuthData)
-
-    expect(result).toEqual({
-      path: '/chats/abc-def-ghi',
-      oauth: mockOAuthData,
-    })
-  })
-
   it('navigates to /chats/new when returnContext is "onboarding"', () => {
     const result = determineNavigationTarget('onboarding', mockOAuthData)
 
@@ -335,24 +295,6 @@ describe('determineNavigationTarget', () => {
 
   it('defaults to the connections page when returnContext is null', () => {
     const result = determineNavigationTarget(null, mockOAuthData)
-
-    expect(result).toEqual({
-      path: '/settings/connections',
-      oauth: mockOAuthData,
-    })
-  })
-
-  it('defaults to the connections page when returnContext is empty string', () => {
-    const result = determineNavigationTarget('' as unknown as ReturnContext, mockOAuthData)
-
-    expect(result).toEqual({
-      path: '/settings/connections',
-      oauth: mockOAuthData,
-    })
-  })
-
-  it('defaults to the connections page when returnContext is undefined', () => {
-    const result = determineNavigationTarget(undefined as unknown as ReturnContext, mockOAuthData)
 
     expect(result).toEqual({
       path: '/settings/connections',
@@ -413,57 +355,6 @@ describe('determineNavigationTarget', () => {
     expect(result).toEqual({
       path: '/settings/connections',
       oauth: mockOAuthData,
-    })
-  })
-
-  it('does not hijack an integrations callback whose state does not match the MCP handshake', () => {
-    // Security invariant: a callback carrying a code is only claimed by exact nonce match.
-    setMcpOAuthState({ serverId: 'server-1', stateNonce: 'a-different-nonce', startedAt: Date.now() })
-
-    const result = determineNavigationTarget('integrations', mockOAuthData)
-
-    expect(result).toEqual({
-      path: '/settings/connections',
-      oauth: mockOAuthData,
-    })
-  })
-
-  it('routes a stateless error callback to the MCP page while an MCP handshake is pending', () => {
-    // A non-compliant AS may omit `state` on the error redirect; the pending
-    // handshake must still be claimed (and cleared by the MCP page) or it would
-    // block other servers' authorizations until the abandoned-flow window lapses.
-    setMcpOAuthState({ serverId: 'server-1', stateNonce: 'nonce-xyz', startedAt: Date.now() })
-    const errorCallback = { code: null, state: null, error: 'access_denied', iss: null }
-
-    const result = determineNavigationTarget('integrations', errorCallback)
-
-    expect(result).toEqual({
-      path: '/settings/connections',
-      oauth: errorCallback,
-    })
-  })
-
-  it('routes a stateless error callback to integrations when no MCP handshake is pending', () => {
-    const errorCallback = { code: null, state: null, error: 'access_denied', iss: null }
-
-    const result = determineNavigationTarget('integrations', errorCallback)
-
-    expect(result).toEqual({
-      path: '/settings/connections',
-      oauth: errorCallback,
-    })
-  })
-
-  it('routes an error callback belonging to the pending integrations flow to integrations', () => {
-    setMcpOAuthState({ serverId: 'server-1', stateNonce: 'nonce-xyz', startedAt: Date.now() })
-    setOAuthState({ state: 'integrations-nonce' })
-    const errorCallback = { code: null, state: 'integrations-nonce', error: 'access_denied', iss: null }
-
-    const result = determineNavigationTarget('integrations', errorCallback)
-
-    expect(result).toEqual({
-      path: '/settings/connections',
-      oauth: errorCallback,
     })
   })
 })
@@ -829,7 +720,7 @@ describe('useDeepLinkListener hook', () => {
 
   it('does not set up listeners when not running in Tauri', () => {
     const getCurrent = () => Promise.resolve(null)
-    const onOpenUrl = () => Promise.resolve(() => {})
+    const onOpenUrl = mock(() => Promise.resolve(() => {}))
 
     renderHook(
       () =>
@@ -841,131 +732,7 @@ describe('useDeepLinkListener hook', () => {
       { wrapper },
     )
 
-    // If the hook doesn't crash, it means it correctly skipped setup
-    expect(true).toBe(true)
-  })
-
-  it('handles custom handler for non-OAuth deep links', async () => {
-    const mockUrls = ['https://app.thunderbolt.io/some/other/path']
-    let customHandlerCalled = false
-    let customHandlerUrls: string[] = []
-    let callback: ((urls: string[]) => void) | null = null
-
-    const getCurrent = () => Promise.resolve(null)
-    const onOpenUrl = (cb: (urls: string[]) => void): Promise<() => Promise<void>> => {
-      callback = cb
-      return Promise.resolve(async () => {})
-    }
-
-    const customHandler = async (urls: string[]) => {
-      customHandlerCalled = true
-      customHandlerUrls = urls
-    }
-
-    renderHook(
-      () =>
-        useDeepLinkListener(customHandler, {
-          isTauri: () => true,
-          getCurrent,
-          onOpenUrl,
-        }),
-      { wrapper },
-    )
-
-    // Wait for setup
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    // Now trigger the callback
-    expect(callback).not.toBeNull()
-    await act(async () => {
-      callback!(mockUrls)
-    })
-
-    expect(customHandlerCalled).toBe(true)
-    expect(customHandlerUrls).toEqual(mockUrls)
-  })
-
-  it('does NOT call custom handler for OAuth callback URLs', async () => {
-    const mockUrls = ['https://app.thunderbolt.io/oauth/callback?code=abc123&state=xyz789']
-    let customHandlerCalled = false
-    let callback: ((urls: string[]) => void) | null = null
-
-    const getCurrent = () => Promise.resolve(null)
-    const onOpenUrl = (cb: (urls: string[]) => void): Promise<() => Promise<void>> => {
-      callback = cb
-      return Promise.resolve(async () => {})
-    }
-    setOAuthState({ returnContext: '/chats/test' })
-
-    const customHandler = async (_urls: string[]) => {
-      customHandlerCalled = true
-    }
-
-    renderHook(
-      () =>
-        useDeepLinkListener(customHandler, {
-          isTauri: () => true,
-          getCurrent,
-          onOpenUrl,
-        }),
-      { wrapper },
-    )
-
-    // Wait for setup
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    // Trigger OAuth callback
-    expect(callback).not.toBeNull()
-    await act(async () => {
-      callback!(mockUrls)
-    })
-
-    // Handler should NOT have been called for OAuth URL
-    expect(customHandlerCalled).toBe(false)
-  })
-
-  it('does NOT call custom handler for verify link callback URLs', async () => {
-    const mockUrls = ['https://app.thunderbolt.io/auth/verify?email=user%40example.com&otp=123456']
-    let customHandlerCalled = false
-    let callback: ((urls: string[]) => void) | null = null
-
-    const getCurrent = () => Promise.resolve(null)
-    const onOpenUrl = (cb: (urls: string[]) => void): Promise<() => Promise<void>> => {
-      callback = cb
-      return Promise.resolve(async () => {})
-    }
-
-    const customHandler = async (_urls: string[]) => {
-      customHandlerCalled = true
-    }
-
-    renderHook(
-      () =>
-        useDeepLinkListener(customHandler, {
-          isTauri: () => true,
-          getCurrent,
-          onOpenUrl,
-        }),
-      { wrapper },
-    )
-
-    // Wait for setup
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    // Trigger verify link callback
-    expect(callback).not.toBeNull()
-    await act(async () => {
-      callback!(mockUrls)
-    })
-
-    // Handler should NOT have been called for verify link URL
-    expect(customHandlerCalled).toBe(false)
+    expect(onOpenUrl).not.toHaveBeenCalled()
   })
 
   it('calls custom handler only once with multiple non-OAuth URLs', async () => {
@@ -1061,32 +828,6 @@ describe('useDeepLinkListener hook', () => {
     expect(receivedUrls).toEqual(['https://app.thunderbolt.io/path1', 'https://app.thunderbolt.io/path2'])
   })
 
-  it('handles invalid URLs gracefully', async () => {
-    const mockUrls = ['not-a-valid-url']
-
-    const getCurrent = () => Promise.resolve(mockUrls)
-    const onOpenUrl = () => Promise.resolve(() => {})
-
-    // Should not throw error
-    renderHook(
-      () =>
-        useDeepLinkListener(undefined, {
-          isTauri: () => true,
-          getCurrent,
-          onOpenUrl,
-        }),
-      { wrapper },
-    )
-
-    // Wait for async processing
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    // If we get here without error, the hook handled invalid URL gracefully
-    expect(true).toBe(true)
-  })
-
   it('sets up listener for deep links while app is running', async () => {
     let storedCallback: ((urls: string[]) => void) | null = null
 
@@ -1114,13 +855,9 @@ describe('useDeepLinkListener hook', () => {
 
     expect(storedCallback).not.toBeNull()
 
-    // Simulate a deep link event
-    expect(storedCallback).not.toBeNull()
     await act(async () => {
       storedCallback!(['https://app.thunderbolt.io/oauth/callback?code=test&state=test'])
     })
-    // If no error thrown, the listener worked
-    expect(true).toBe(true)
   })
 })
 

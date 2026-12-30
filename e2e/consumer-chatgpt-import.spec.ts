@@ -103,6 +103,8 @@ test('imports a ZIP export with split files and ignores other archive contents',
   const dialog = page.getByRole('alertdialog', { name: 'Import 2 conversations from ChatGPT?' })
   await expect(resultCount(page, 'Chats')).toHaveText('2')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  // The dialog still shows an Import button while it closes, and a click on that one confirms nothing.
+  await expect(dialog).not.toBeVisible()
   await page.getByTestId('import-data-file').setInputFiles(file)
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(importResult(page)).toHaveText('Conversations imported')

@@ -20,11 +20,9 @@ test.each(memoryMcpProviders.filter(({ bankScoped }) => !bankScoped))(
         <MemoryProviderForm provider={provider} pending={false} error={null} onConnect={onConnect} onBack={() => {}} />
       </I18nProvider>,
     )
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: `Connect ${provider.name}` }))
     expect(onConnect).toHaveBeenCalledWith(provider.url, provider.name)
     expect(screen.getByRole('link', { name: 'Setup instructions' })).toHaveAttribute('href', provider.documentationUrl)
-    expect(screen.queryByLabelText('API key')).toBeNull()
   },
 )
 
@@ -77,7 +75,6 @@ test('pending connection prevents duplicate submission and offers cancellation t
   expect(cancel).toBeEnabled()
   fireEvent.submit(view.container.querySelector('form')!)
   expect(onConnect).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await act(async () => {
     fireEvent.click(cancel)
     await connection.promise

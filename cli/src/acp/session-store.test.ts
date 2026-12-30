@@ -157,16 +157,6 @@ describe('createSessionStore', () => {
       content: [{ type: 'text', text: 'earlier answer' }],
     })
   })
-
-  test('resume leaves a clean session untouched', async () => {
-    const writer = createSessionStore(dir)
-    const session = await writer.createSession('s4', sessionCwd)
-    await session.appendMessage(userMessage('hi'))
-    await session.appendMessage(assistantText('hello'))
-
-    const resumed = await createSessionStore(dir).openSession('s4', sessionCwd)
-    expect((await resumed.buildContext()).messages).toHaveLength(2)
-  })
 })
 
 test('defaultSessionsDir honors THUNDERBOLT_HOME', () => {

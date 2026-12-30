@@ -226,25 +226,6 @@ describe('ReasoningGroup', () => {
   })
 
   describe('isGroupReasoning logic', () => {
-    it('should be thinking when isLastPartInMessage and isStreaming are both true', () => {
-      const toolPart = createMockToolPart('search')
-      const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
-      const { container } = render(
-        <ReasoningGroup
-          parts={parts}
-          isStreaming={true}
-          isLastPartInMessage={true}
-          hasTextPart={false}
-          reasoningTime={testReasoningTime}
-        />,
-        { wrapper: TestWrapper },
-      )
-
-      // Should show loader
-      const loader = container.querySelector('.animate-spin')
-      expect(loader).toBeInTheDocument()
-    })
-
     it('should not be thinking when isLastPartInMessage is false', () => {
       const toolPart = createMockToolPart('search')
       const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
@@ -307,46 +288,6 @@ describe('ReasoningGroup', () => {
     })
 
     it('should not render ReasoningDisplay when hasTextPart is true', () => {
-      const reasoningPart = createMockReasoningPart('complete')
-      const parts: ReasoningGroupItem[] = [{ type: 'reasoning', content: reasoningPart, id: 'reasoning-0' }]
-      render(
-        <ReasoningGroup
-          parts={parts}
-          isStreaming={false}
-          isLastPartInMessage={false}
-          hasTextPart={true}
-          reasoningTime={testReasoningTime}
-        />,
-        {
-          wrapper: TestWrapper,
-        },
-      )
-
-      // ReasoningDisplay should not render
-      expect(screen.queryByText('Let me think about this...')).not.toBeInTheDocument()
-    })
-
-    it('should not render ReasoningDisplay when no reasoning part exists', () => {
-      const toolPart = createMockToolPart('search')
-      const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
-      render(
-        <ReasoningGroup
-          parts={parts}
-          isStreaming={false}
-          isLastPartInMessage={false}
-          hasTextPart={false}
-          reasoningTime={testReasoningTime}
-        />,
-        {
-          wrapper: TestWrapper,
-        },
-      )
-
-      // ReasoningDisplay should not render
-      expect(screen.queryByText('Let me think about this...')).not.toBeInTheDocument()
-    })
-
-    it('should render ReasoningDisplay with streaming state when reasoning is streaming', () => {
       const reasoningPart = createMockReasoningPart('streaming')
       const parts: ReasoningGroupItem[] = [{ type: 'reasoning', content: reasoningPart, id: 'reasoning-0' }]
       render(
@@ -354,7 +295,7 @@ describe('ReasoningGroup', () => {
           parts={parts}
           isStreaming={true}
           isLastPartInMessage={true}
-          hasTextPart={false}
+          hasTextPart={true}
           reasoningTime={testReasoningTime}
         />,
         {
@@ -364,8 +305,7 @@ describe('ReasoningGroup', () => {
 
       act(() => getClock().tick(200))
 
-      // ReasoningDisplay should render the reasoning text
-      expect(screen.getByText('Let me think about this...')).toBeInTheDocument()
+      expect(screen.queryByText('Let me think about this...')).not.toBeInTheDocument()
     })
   })
 
@@ -493,52 +433,6 @@ describe('ReasoningGroup', () => {
 
       // Total duration should be 2000ms (0 + 2000)
       expect(screen.getByText(/2\.0s|2s/i)).toBeInTheDocument()
-    })
-  })
-
-  describe('onClick handler', () => {
-    it('should call openObjectSidebar when ReasoningItem is clicked', () => {
-      const toolPart = createMockToolPart('search')
-      const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
-      const { container } = render(
-        <ReasoningGroup
-          parts={parts}
-          isStreaming={false}
-          isLastPartInMessage={false}
-          hasTextPart={false}
-          reasoningTime={testReasoningTime}
-        />,
-        { wrapper: TestWrapper },
-      )
-
-      // Find reasoning item buttons (they're inside the Expandable which is closed by default)
-      // But they should still be in the DOM
-      const buttons = container.querySelectorAll('button')
-      // Should have at least one button (the expandable trigger)
-      expect(buttons.length).toBeGreaterThan(0)
-      // Verify the component rendered without crashing
-      expect(container).toBeInTheDocument()
-    })
-
-    it('should call openObjectSidebar with reasoning part when reasoning item is clicked', () => {
-      const reasoningPart = createMockReasoningPart('complete')
-      const parts: ReasoningGroupItem[] = [{ type: 'reasoning', content: reasoningPart, id: 'reasoning-0' }]
-      const { container } = render(
-        <ReasoningGroup
-          parts={parts}
-          isStreaming={false}
-          isLastPartInMessage={false}
-          hasTextPart={false}
-          reasoningTime={testReasoningTime}
-        />,
-        { wrapper: TestWrapper },
-      )
-
-      // Verify the component rendered with the reasoning part
-      // The ReasoningGroupTitle should show "Thought for Xs" when no tools exist
-      // The component should render without crashing
-      expect(container.textContent).toMatch(/thought|completed/i)
-      expect(container).toBeInTheDocument()
     })
   })
 

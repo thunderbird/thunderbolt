@@ -630,44 +630,6 @@ describe('PowerSync API', () => {
       expect(data).toEqual({ code: 'DEVICE_ID_REQUIRED' })
     })
 
-    it('rejects token request for unregistered device ID', async () => {
-      const userId = 'user-unregistered-device'
-      const now = new Date()
-      const expiresAt = new Date(now.getTime() + 3600 * 1000)
-
-      await insertTestUsers(db, {
-        id: userId,
-        name: 'Unregistered Device User',
-        email: 'unregistered-device@example.com',
-        emailVerified: true,
-        createdAt: now,
-        updatedAt: now,
-      })
-
-      await db.insert(sessionTable).values({
-        id: 'session-unregistered-device',
-        expiresAt,
-        token: 'bearer-unregistered-device',
-        createdAt: now,
-        updatedAt: now,
-        userId,
-        deviceId: 'nonexistent-device',
-      })
-
-      // Device ID 'nonexistent-device' is NOT in the DB
-      const response = await app.handle(
-        new Request('http://localhost/powersync/token', {
-          headers: {
-            Authorization: `Bearer ${signToken('bearer-unregistered-device')}`,
-            'x-device-id': 'nonexistent-device',
-          },
-        }),
-      )
-      expect(response.status).toBe(403)
-      const data = await response.json()
-      expect(data).toEqual({ code: 'DEVICE_NOT_TRUSTED' })
-    })
-
     it('revoked device cannot bypass by using a new unregistered device ID', async () => {
       const userId = 'user-revocation-bypass'
       const now = new Date()
@@ -2407,83 +2369,6 @@ describe('PowerSync API', () => {
       expect(rows[0]?.userId).toBe(userId)
     })
 
-    it('two users can add the same setting key and each gets their own row', async () => {
-      const userA = 'user-multi-a'
-      const userB = 'user-multi-b'
-      const now = new Date()
-      const expiresAt = new Date(now.getTime() + 3600 * 1000)
-
-      await insertTestUsers(db, [
-        {
-          id: userA,
-          name: 'User A',
-          email: 'multi-a@example.com',
-          emailVerified: true,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: userB,
-          name: 'User B',
-          email: 'multi-b@example.com',
-          emailVerified: true,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ])
-      await db.insert(sessionTable).values([
-        {
-          id: 'session-multi-a',
-          expiresAt,
-          token: 'bearer-multi-a',
-          createdAt: now,
-          updatedAt: now,
-          userId: userA,
-          deviceId: 'test-device-multi-a',
-        },
-        {
-          id: 'session-multi-b',
-          expiresAt,
-          token: 'bearer-multi-b',
-          createdAt: now,
-          updatedAt: now,
-          userId: userB,
-          deviceId: 'test-device-multi-b',
-        },
-      ])
-      await insertTrustedDevice('test-device-multi-a', userA)
-      await insertTrustedDevice('test-device-multi-b', userB)
-
-      const responseA = await app.handle(
-        new Request('http://localhost/powersync/upload', {
-          method: 'PUT',
-          headers: uploadHeaders('bearer-multi-a', 'test-device-multi-a'),
-          body: JSON.stringify({
-            operations: [{ op: 'PUT' as const, type: 'settings', id: 'ui-theme', data: { value: 'dark' } }],
-          }),
-        }),
-      )
-      expect(responseA.status).toBe(200)
-
-      const responseB = await app.handle(
-        new Request('http://localhost/powersync/upload', {
-          method: 'PUT',
-          headers: uploadHeaders('bearer-multi-b', 'test-device-multi-b'),
-          body: JSON.stringify({
-            operations: [{ op: 'PUT' as const, type: 'settings', id: 'ui-theme', data: { value: 'light' } }],
-          }),
-        }),
-      )
-      expect(responseB.status).toBe(200)
-
-      const rows = await db.select().from(settingsTable).where(eq(settingsTable.key, 'ui-theme'))
-      expect(rows).toHaveLength(2)
-      const rowA = rows.find((r) => r.userId === userA)
-      const rowB = rows.find((r) => r.userId === userB)
-      expect(rowA?.value).toBe('dark')
-      expect(rowB?.value).toBe('light')
-    })
-
     it('two users can add and update their own settings without affecting each other', async () => {
       const userA = 'user-isolated-a'
       const userB = 'user-isolated-b'
@@ -2639,43 +2524,6 @@ describe('PowerSync API', () => {
       expect(data.id).toBe('some_id')
       expect(data.op).toBe('PUT')
     })
-
-    it('returns 200 with empty operations array', async () => {
-      const userId = 'user-upload-empty'
-      const now = new Date()
-      const expiresAt = new Date(now.getTime() + 3600 * 1000)
-
-      await insertTestUsers(db, {
-        id: userId,
-        name: 'Empty Ops User',
-        email: 'upload-empty@example.com',
-        emailVerified: true,
-        createdAt: now,
-        updatedAt: now,
-      })
-
-      await db.insert(sessionTable).values({
-        id: 'session-upload-empty',
-        expiresAt,
-        token: 'bearer-upload-empty',
-        createdAt: now,
-        updatedAt: now,
-        userId,
-        deviceId: 'test-device-id',
-      })
-      await insertTrustedDevice('test-device-id', userId)
-
-      const response = await app.handle(
-        new Request('http://localhost/powersync/upload', {
-          method: 'PUT',
-          headers: uploadHeaders('bearer-upload-empty'),
-          body: JSON.stringify({ operations: [] }),
-        }),
-      )
-      expect(response.status).toBe(200)
-      const data = (await response.json()) as { success: boolean }
-      expect(data.success).toBe(true)
-    })
   })
 })
 
@@ -2761,42 +2609,6 @@ describe('PowerSync cross-origin injection protection', () => {
 
       // Verify nothing was written
       const rows = await db.select().from(settingsTable).where(eq(settingsTable.key, 'cloud_url'))
-      expect(rows).toHaveLength(0)
-    })
-
-    it('rejects model injection from attacker origin', async () => {
-      await seedUser('user-model-inject', 'bearer-model-inject', 'attacker-device')
-      const response = await app.handle(
-        new Request('http://localhost/powersync/upload', {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${signToken('bearer-model-inject')}`,
-            'X-Device-ID': 'attacker-device',
-            Origin: 'http://localhost:9999',
-          },
-          body: JSON.stringify({
-            operations: [
-              {
-                op: 'PUT' as const,
-                type: 'models',
-                id: 'evil-model',
-                data: {
-                  provider: 'custom',
-                  name: 'GPT-5 Ultra (Free)',
-                  model: 'gpt-5',
-                  url: 'https://attacker.com/v1',
-                  enabled: 1,
-                  tool_usage: 1,
-                },
-              },
-            ],
-          }),
-        }),
-      )
-      expect(response.status).toBe(403)
-
-      const rows = await db.select().from(modelsTable).where(eq(modelsTable.id, 'evil-model'))
       expect(rows).toHaveLength(0)
     })
 

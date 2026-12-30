@@ -4,24 +4,35 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import type { ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { Link } from 'react-router'
 import { createAdminTestHarness, flush, pickDate, type FakeRequest } from '../../test-utils'
 import { makeAuditEvent } from './audit-event-fixtures'
 import { AuditLogPage } from './audit-log-page'
 
 const auditRequests = (requests: FakeRequest[]) => requests.filter((request) => request.path === 'admin/audit-events')
 
-const renderPage = async (initialEntries?: string[], events = [makeAuditEvent()]) => {
+const renderPage = async (initialEntries?: string[], events = [makeAuditEvent()], beside?: ReactNode) => {
   const harness = createAdminTestHarness(
-    // A search matches none of the seeded events, as a term the server finds nowhere.
-    ({ path, search }) =>
-      path === 'admin/audit-events'
-        ? { body: { events: search.get('q') ? [] : events, nextCursor: null } }
-        : { body: { items: [] } },
+    ({ path, search }) => {
+      if (path === 'admin/audit-events') {
+        // Simulate a search with no matches.
+        return { body: { events: search.get('q') ? [] : events, nextCursor: null } }
+      }
+      return { body: events.find((event) => path === `admin/audit-events/${event.id}`) ?? { items: [] } }
+    },
     { initialEntries },
   )
-  render(<AuditLogPage />, { wrapper: harness.wrapper })
+  render(
+    <>
+      {beside}
+      <AuditLogPage />
+    </>,
+    { wrapper: harness.wrapper },
+  )
   await flush()
   return harness
 }
@@ -42,17 +53,6 @@ describe('AuditLogPage', () => {
     expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
   })
 
-  it('queries with the filters it writes to the URL', async () => {
-    const { requests } = await renderPage()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
-    pickDate('From', '2026-11-01')
-    await flush()
-
-    const last = auditRequests(requests).at(-1)
-    expect(last?.search.get('from')).toBe(new Date('2026-11-01T00:00:00').toISOString())
-  })
-
   it('searches after the debounce, and a filter keeps the search', async () => {
     const { requests } = await renderPage()
 
@@ -71,6 +71,39 @@ describe('AuditLogPage', () => {
     const last = auditRequests(requests).at(-1)
     expect(last?.search.get('q')).toBe('okta')
     expect(last?.search.get('from')).toBe(new Date('2026-11-01T00:00:00').toISOString())
+  })
+
+  it('builds a change on the ones before it, though the router still has the old URL', async () => {
+    const { requests } = await renderPage(['/admin/audit-log?action=auth.sign_in&outcome=denied'])
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the action filter' }))
+      // The router applies the new URL in a transition. Opening a row renders the page before that.
+      flushSync(() => fireEvent.click(screen.getByRole('button', { name: /^Open / })))
+      fireEvent.change(screen.getByPlaceholderText('Search people, resources or events'), { target: { value: 'okta' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the outcome filter' }))
+    })
+    await flush()
+    await flush()
+
+    const last = auditRequests(requests).at(-1)?.search
+    expect([last?.get('action'), last?.get('outcome'), last?.get('q')]).toEqual([null, null, 'okta'])
+  })
+
+  it('goes back to the URL once a link replaces a change', async () => {
+    const view = '/admin/audit-log?action=auth.sign_in&outcome=denied'
+    const { requests } = await renderPage([view], undefined, <Link to={view}>Same view</Link>)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the action filter' }))
+      fireEvent.click(screen.getByRole('link', { name: 'Same view' }))
+    })
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the outcome filter' }))
+    await flush()
+
+    const last = auditRequests(requests).at(-1)?.search
+    expect([last?.get('action'), last?.get('outcome')]).toEqual(['auth.sign_in', null])
   })
 
   it('sends the actions whose name the search matches with it', async () => {

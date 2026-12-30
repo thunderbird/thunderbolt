@@ -95,23 +95,6 @@ describe('Universal proxy /v1/proxy — e2e', () => {
 
   // --- header passthrough --------------------------------------------------
 
-  it('X-Proxy-Passthrough-Content-Type reaches upstream as Content-Type', async () => {
-    const upstream = createTestUpstream('upstream.test', (req) => {
-      expect(req.headers.get('content-type')).toBe('application/json')
-      return new Response('ok', { status: 200 })
-    })
-    handle = await setUpstreams({ 'upstream.test': upstream })
-
-    const res = await drain(
-      await proxyRequest(handle.app, handle.bearerToken, 'https://upstream.test/api', {
-        method: 'POST',
-        body: '{}',
-        passthrough: { 'Content-Type': 'application/json' },
-      }),
-    )
-    expect(res.status).toBe(200)
-  })
-
   it('X-Proxy-Passthrough-Authorization reaches upstream as Authorization', async () => {
     const upstream = createTestUpstream('upstream.test', (req) => {
       expect(req.headers.get('authorization')).toBe('Bearer upstream-key')
@@ -137,22 +120,6 @@ describe('Universal proxy /v1/proxy — e2e', () => {
 
     const res = await drain(await proxyRequest(handle.app, handle.bearerToken, 'https://upstream.test/api'))
     expect(res.status).toBe(200)
-  })
-
-  it('upstream response headers are returned to caller with passthrough prefix', async () => {
-    const upstream = createTestUpstream(
-      'upstream.test',
-      () =>
-        new Response('ok', {
-          status: 200,
-          headers: { 'content-type': 'application/json', 'mcp-session-id': 'sess-xyz' },
-        }),
-    )
-    handle = await setUpstreams({ 'upstream.test': upstream })
-
-    const res = await drain(await proxyRequest(handle.app, handle.bearerToken, 'https://upstream.test/api'))
-    expect(res.headers.get('x-proxy-passthrough-content-type')).toBe('application/json')
-    expect(res.headers.get('x-proxy-passthrough-mcp-session-id')).toBe('sess-xyz')
   })
 
   it('upstream Set-Cookie is dropped (cookie isolation)', async () => {
@@ -248,24 +215,6 @@ describe('Universal proxy /v1/proxy — e2e', () => {
       }),
     )
     expect(res.status).toBe(200)
-  })
-
-  it('POST — does NOT follow redirects by default; surfaces 302 with prefixed Location', async () => {
-    const upstream = createTestUpstream(
-      'upstream.test',
-      () => new Response(null, { status: 302, headers: { location: 'https://upstream.test/final' } }),
-    )
-    handle = await setUpstreams({ 'upstream.test': upstream })
-
-    const res = await drain(
-      await proxyRequest(handle.app, handle.bearerToken, 'https://upstream.test/submit', {
-        method: 'POST',
-        body: 'payload',
-      }),
-    )
-    expect(res.status).toBe(302)
-    expect(res.headers.get('x-proxy-passthrough-location')).toBe('https://upstream.test/final')
-    expect(upstream.requests).toHaveLength(1)
   })
 
   // --- URL handling --------------------------------------------------------

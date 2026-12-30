@@ -53,35 +53,10 @@ describe('useAutoScroll', () => {
   }
 
   describe('initialization', () => {
-    it('should return all required refs and handlers', () => {
-      const { result } = renderHook(() => useAutoScroll())
-
-      expect(result.current).toHaveProperty('scrollContainerRef')
-      expect(result.current).toHaveProperty('scrollTargetRef')
-      expect(result.current).toHaveProperty('isAtBottom')
-      expect(result.current).toHaveProperty('scrollToBottom')
-      expect(result.current).toHaveProperty('resetUserScroll')
-      expect(result.current).toHaveProperty('scrollHandlers')
-    })
-
     it('should initialize with isAtBottom as true', () => {
       const { result } = renderHook(() => useAutoScroll())
 
       expect(result.current.isAtBottom).toBe(true)
-    })
-
-    it('should return scroll handlers with onWheel and onTouchStart', () => {
-      const { result } = renderHook(() => useAutoScroll())
-
-      expect(typeof result.current.scrollHandlers.onWheel).toBe('function')
-      expect(typeof result.current.scrollHandlers.onTouchStart).toBe('function')
-    })
-
-    it('should return callback refs', () => {
-      const { result } = renderHook(() => useAutoScroll())
-
-      expect(typeof result.current.scrollContainerRef).toBe('function')
-      expect(typeof result.current.scrollTargetRef).toBe('function')
     })
   })
 
@@ -112,20 +87,6 @@ describe('useAutoScroll', () => {
       })
 
       expect(container.scrollTop).toBe(500)
-    })
-
-    it('should not throw when scrollToBottom is called with smooth option', () => {
-      const { result } = renderHook(() => useAutoScroll({ smooth: true, isStreaming: false }))
-
-      const container = createMockContainer(0, 1000, 500)
-      const target = createMockTarget()
-      setupRefs(result, container, target)
-
-      expect(() => {
-        act(() => {
-          result.current.scrollToBottom()
-        })
-      }).not.toThrow()
     })
   })
 
@@ -251,100 +212,7 @@ describe('useAutoScroll', () => {
     })
   })
 
-  describe('dependency-based scrolling', () => {
-    it('should not auto-scroll by default when dependencies change', () => {
-      const { result, rerender } = renderHook(({ deps }) => useAutoScroll({ dependencies: deps, isStreaming: true }), {
-        initialProps: { deps: ['a'] },
-      })
-
-      const container = createMockContainer(0, 1000, 500)
-      const target = createMockTarget()
-      setupRefs(result, container, target)
-
-      const scrollTopBefore = container.scrollTop
-
-      act(() => {
-        rerender({ deps: ['b'] })
-      })
-      flushFrame()
-
-      expect(container.scrollTop).toBe(scrollTopBefore)
-    })
-
-    it('should auto-scroll when enabled and dependencies change', () => {
-      const { result, rerender } = renderHook(({ deps }) => useAutoScroll({ dependencies: deps, isStreaming: true }), {
-        initialProps: { deps: ['a'] },
-      })
-
-      const container = createMockContainer(0, 1000, 500)
-      const target = createMockTarget()
-      setupRefs(result, container, target)
-
-      // Enable auto-scroll
-      act(() => {
-        result.current.resetUserScroll()
-      })
-
-      act(() => {
-        rerender({ deps: ['b'] })
-      })
-      flushFrame()
-
-      expect(container.scrollTop).toBe(500)
-    })
-  })
-
   describe('programmatic scroll flag', () => {
-    describe('parameter behavior', () => {
-      it('sets flag when programmatic=true', () => {
-        const { result } = renderHook(() => useAutoScroll({ isStreaming: true }))
-
-        const container = createMockContainer(0, 1000, 500)
-        const target = createMockTarget()
-        setupRefs(result, container, target)
-
-        // Call with programmatic=true
-        act(() => {
-          result.current.scrollToBottom(false, true)
-        })
-
-        // Verify scroll happened
-        expect(container.scrollTop).toBe(500)
-      })
-
-      it('does not set flag when programmatic=false', () => {
-        const { result } = renderHook(() => useAutoScroll({ isStreaming: true }))
-
-        const container = createMockContainer(0, 1000, 500)
-        const target = createMockTarget()
-        setupRefs(result, container, target)
-
-        // Call with programmatic=false
-        act(() => {
-          result.current.scrollToBottom(false, false)
-        })
-
-        // Verify scroll happened
-        expect(container.scrollTop).toBe(500)
-      })
-
-      it('does not set flag when programmatic is undefined (default)', () => {
-        const { result } = renderHook(() => useAutoScroll({ isStreaming: true }))
-
-        const container = createMockContainer(0, 1000, 500)
-        const target = createMockTarget()
-        setupRefs(result, container, target)
-
-        // Call without programmatic parameter
-        act(() => {
-          result.current.scrollToBottom(false)
-        })
-
-        // Verify scroll happened
-        expect(container.scrollTop).toBe(500)
-      })
-    })
-
     describe('timing and cleanup', () => {
       it('clears old timeout before setting new one on rapid scrolls', () => {
         const { result } = renderHook(() => useAutoScroll({ isStreaming: true }))
@@ -364,45 +232,6 @@ describe('useAutoScroll', () => {
         })
 
         // Both scrolls should succeed without errors
-        expect(container.scrollTop).toBe(500)
-      })
-
-      it('clears timeout on unmount', () => {
-        const { result, unmount } = renderHook(() => useAutoScroll({ isStreaming: true }))
-
-        const container = createMockContainer(0, 1000, 500)
-        const target = createMockTarget()
-        setupRefs(result, container, target)
-
-        // Trigger programmatic scroll
-        act(() => {
-          result.current.scrollToBottom(false, true)
-        })
-
-        // Unmount before timeout fires
-        expect(() => unmount()).not.toThrow()
-      })
-
-      it('clears flag after 100ms for instant scrolls', async () => {
-        const { result } = renderHook(() => useAutoScroll({ isStreaming: true }))
-
-        const container = createMockContainer(0, 1000, 500)
-        const target = createMockTarget()
-        setupRefs(result, container, target)
-
-        // Trigger instant programmatic scroll
-        act(() => {
-          result.current.scrollToBottom(false, true)
-        })
-
-        expect(container.scrollTop).toBe(500)
-
-        // Advance time by 100ms to trigger flag clearing
-        await act(async () => {
-          await getClock().tickAsync(100)
-        })
-
-        // Flag should be cleared now (we can't directly test the ref, but verify no errors)
         expect(container.scrollTop).toBe(500)
       })
 

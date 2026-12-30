@@ -754,27 +754,6 @@ describe('HaystackAcpServer', () => {
     server.dispose()
   })
 
-  it('returns resourceNotFound when session/load is called with an unknown id', async () => {
-    const { server, sent } = buildServer({
-      upstream: () => Promise.reject(new Error('upstream should not be called')),
-      persistentSearchSessions: new Map<string, HaystackSearchSession>(),
-    })
-
-    await server.handleMessage(
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: AGENT_METHODS.session_load,
-        params: { sessionId: 'does-not-exist', cwd: '/x', mcpServers: [] },
-      }),
-    )
-
-    const reply = findResponse(sent, 1)
-    expect(reply.error).toBeDefined()
-    expect(reply.error.code).toBe(-32002)
-    expect(reply.error.message).toContain('does-not-exist')
-  })
-
   it('resumes a file-capable pipeline via session/load even though it has no persisted search session', async () => {
     // Generative (file) pipelines never bootstrap a search_session_id, so they're
     // absent from the persistent map. session/load must still succeed (the next

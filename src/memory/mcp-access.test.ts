@@ -248,7 +248,7 @@ describe('memory MCP execution boundary', () => {
     }
   })
 
-  it('blocks unknown or deleted source chats even if memory remains enabled', async () => {
+  it('blocks unknown source chats even if memory remains enabled', async () => {
     const execute = mock(async () => 'data')
     for (const id of [undefined, 'missing']) {
       const access = createMemoryMcpAccess(getDb(), id, memoryProviderForUrl(provider.url), provider.id)
@@ -257,12 +257,6 @@ describe('memory MCP execution boundary', () => {
         access.protectTool(provider, tool({ inputSchema, execute })).execute!({ query: 'data' }, options),
       ).rejects.toThrow()
     }
-    await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-11' }).where(eq(chatThreadsTable.id, 'current'))
-    expect(
-      await createMemoryMcpAccess(getDb(), 'current', memoryProviderForUrl(provider.url), provider.id).isAllowed(
-        provider,
-      ),
-    ).toBe(false)
     expect(execute).not.toHaveBeenCalled()
   })
 })

@@ -10,8 +10,6 @@ test.describe('SAML logout', () => {
     await loginViaSaml(page)
     await logoutViaSidebar(page)
 
-    expect(page.url()).toContain('/signed-out')
-    await expect(page.getByRole('heading', { name: 'Signed Out' })).toBeVisible()
     await expect(page.getByText('You have been signed out')).toBeVisible()
   })
 
@@ -19,22 +17,16 @@ test.describe('SAML logout', () => {
     await loginViaSaml(page)
     await logoutViaSidebar(page)
 
-    // Click "Sign back in" — should trigger SSO flow and re-authenticate
     await page.getByRole('button', { name: 'Sign back in' }).click()
-
-    // Should end up back in the authenticated app
-    const textarea = page.locator('textarea')
-    await expect(textarea).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
   })
 
   test('does not auto-reauthenticate on the signed-out page', async ({ page }) => {
     await loginViaSaml(page)
     await logoutViaSidebar(page)
 
-    // Wait a moment to confirm no auto-redirect happens
+    // Give the identity provider time to redirect the browser if the app starts another sign-in.
     await page.waitForTimeout(3_000)
-
-    // Still on the signed-out page
     expect(page.url()).toContain('/signed-out')
     await expect(page.getByRole('heading', { name: 'Signed Out' })).toBeVisible()
   })

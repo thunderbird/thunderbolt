@@ -139,13 +139,18 @@ describe('OAuthCallback routing', () => {
     // param — the MCP claim must use the same coalesced error signal as the
     // navigation payload, or the callback leaks to the integrations flow and the
     // handshake stays pending.
-    setMcpOAuthState({ serverId: 'server-1', stateNonce: 'nonce-xyz', startedAt: Date.now() })
+    setMcpOAuthState({
+      serverId: 'server-1',
+      stateNonce: 'nonce-xyz',
+      returnTo: '/settings/memory',
+      startedAt: Date.now(),
+    })
     setCallbackUrl('?error_description=User+denied+access')
     renderCallback()
 
     await settleDeferredRedirect()
 
-    expect(screen.getByTestId('connections-page')).toHaveTextContent('User denied access')
+    expect(screen.getByTestId('memory-page')).toHaveTextContent('User denied access')
   })
 
   it('routes a description-only error to connections when no MCP handshake is pending', async () => {

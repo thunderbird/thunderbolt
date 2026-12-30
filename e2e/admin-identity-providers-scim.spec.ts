@@ -214,20 +214,20 @@ test('an SSO connection takes SCIM, and a SCIM connection takes SSO', async ({ p
   })
 })
 
-test('retiring SCIM shows it in progress, then retired, and its token stops working', async ({
-  page,
-  request,
-  adminApi,
-}) => {
-  const { connection, token } = await adminApi.seedScimConnection()
-  seeded.push(connection.id)
-  expect(await listUsersStatus(request, token)).toBe(200)
+test(
+  'retiring SCIM shows it in progress, then retired, and its token stops working',
+  { tag: '@narrow' },
+  async ({ page, request, adminApi }) => {
+    const { connection, token } = await adminApi.seedScimConnection()
+    seeded.push(connection.id)
+    expect(await listUsersStatus(request, token)).toBe(200)
 
-  await openConnection(page, adminApi, connection.id, 'Provisioning')
-  await choosePanelAction(page, 'Retire SCIM')
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Retire SCIM' }).click()
+    await openConnection(page, adminApi, connection.id, 'Provisioning')
+    await choosePanelAction(page, 'Retire SCIM')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Retire SCIM' }).click()
 
-  await expect(page.getByRole('status').filter({ hasText: /Retiring\.|SCIM provisioning is retired/ })).toBeVisible()
-  await expect(page.getByText('SCIM provisioning is retired.')).toBeVisible({ timeout: 30_000 })
-  expect(await listUsersStatus(request, token)).toBe(401)
-})
+    await expect(page.getByRole('status').filter({ hasText: /Retiring\.|SCIM provisioning is retired/ })).toBeVisible()
+    await expect(page.getByText('SCIM provisioning is retired.')).toBeVisible({ timeout: 30_000 })
+    expect(await listUsersStatus(request, token)).toBe(401)
+  },
+)

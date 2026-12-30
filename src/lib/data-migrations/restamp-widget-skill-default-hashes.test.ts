@@ -65,16 +65,4 @@ describe('restampWidgetSkillDefaultHashes', () => {
     const row = await getDb().select().from(skillsTable).where(eq(skillsTable.id, toggledTask.id)).get()
     expect(row?.defaultHash).toBe(staleHash)
   })
-
-  it('is idempotent for widget rows already using the content-only hash', async () => {
-    const currentHash = hashSkill(defaultSkillWeather)
-    await getDb()
-      .insert(skillsTable)
-      .values({ ...defaultSkillWeather, defaultHash: currentHash })
-
-    await restampWidgetSkillDefaultHashes.run(getDb())
-
-    const row = await getDb().select().from(skillsTable).where(eq(skillsTable.id, defaultSkillWeather.id)).get()
-    expect(row?.defaultHash).toBe(currentHash)
-  })
 })

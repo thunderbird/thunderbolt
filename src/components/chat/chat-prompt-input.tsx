@@ -65,6 +65,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from 'react'
 import { useLocation as useLocation_default, useNavigate as useNavigate_default } from 'react-router'
 import { ChatAddMenu } from './chat-add-menu'
@@ -409,6 +410,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const isNewChat = !chatThread
     const [input, setInput, clearDraft] = useDraftInput(draftKey, { persist: !isNewChat })
     const [attachments, setAttachments] = useState<AttachmentData[]>([])
+    const [isAttaching, startAttaching] = useTransition()
     const [attachError, setAttachError] = useState<string | null>(null)
     // Quote-reply passages pulled in from the "Reply" button on a response. Held
     // in a per-thread store (not local state) so that button — which lives deep
@@ -437,7 +439,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const modelNeedsSetup = useModelNeedsSetup()
     const personalModelsAllowed = usePersonalModelsAllowed()
     const usableModelExists = useChatStore((state) => state.models.some((model) => isModelReady(model)))
-    const sendBlocked = imageSupportBlocksSend || queuedAttachmentsBlockSend || modelNeedsSetup
+    const sendBlocked = isAttaching || imageSupportBlocksSend || queuedAttachmentsBlockSend || modelNeedsSetup
     // Deferred callers such as runSkill must read the latest draft, including
     // text restored after their callback was created.
     const inputRef = useRef(input)
@@ -709,8 +711,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const maxTokens = builtIn ? builtInContext.maxTokens : (acpUsage?.size ?? null)
     const isContextKnown = builtIn ? builtInContext.isContextKnown : acpUsage !== undefined
 
-    // Store dropped/picked PDFs locally (IndexedDB) and add reference-only
-    // attachments. Bytes never enter a message part — only the localFileId ref.
+    // A message can reference a file only after IndexedDB has stored it.
     const addFiles = useCallback(
       async (files: (File | PathFile)[]) => {
         setAttachError(null)
@@ -736,9 +737,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             setAttachError(t`Couldn't read "${filename}".`)
             continue
           }
-          // Shrink large images/PDFs before the cap check, so a compressible
-          // photo over the limit can slip under it instead of being rejected
-          // (THU-671). Falls back to the original when it can't help.
+          // Compress before checking the size limit so a large photo can still fit.
           const prepared = loaded instanceof File ? await maybeCompressAttachment(loaded) : loaded
           if (!(prepared instanceof File) || prepared.size > maxAttachmentBytes) {
             const maxMegabytes = maxAttachmentBytes / 1024 / 1024
@@ -757,10 +756,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
               blob: prepared,
             })
           } catch (error) {
-            // IndexedDB can reject when its storage quota is exceeded or it's
-            // unavailable. Surface it instead of letting the `void`-called
-            // promise reject silently — otherwise no chip appears and no banner
-            // shows. Stop here: subsequent writes would hit the same failure.
+            // If storage is full or unavailable, the remaining files will fail too.
             console.error('Failed to store attachment locally:', error)
             const filename = prepared.name
             setAttachError(t`Couldn't attach "${filename}" — your browser's storage is full or unavailable.`)
@@ -809,7 +805,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           .filter((file): file is File => file != null)
         if (files.length > 0) {
           e.preventDefault()
-          void addFiles(files.map(withClipboardFilename))
+          startAttaching(() => addFiles(files.map(withClipboardFilename)))
           return
         }
         // WebKitGTK shows a file manager copy only as `text/uri-list` and pastes
@@ -821,7 +817,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           const text =
             e.clipboardData.getData('text/plain') ||
             httpLinks(e.clipboardData.getData('text/uri-list').split(/\r?\n/)).join('\n')
-          void pasteCopiedFiles(e.currentTarget, text)
+          startAttaching(() => pasteCopiedFiles(e.currentTarget, text))
         }
       },
       [acceptsAttachments, addFiles, pasteCopiedFiles, readsFilesByPath],
@@ -832,14 +828,14 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       zoneRef: dropZoneRef,
       enabled: readsFilesByPath(),
       onHoverChange: (hovering) => setIsDragging(hovering && acceptsAttachments),
-      onDrop: async (paths, links) => {
+      onDrop: (paths, links) => {
         const field = getTextarea()
         if (field && links.length > 0) {
           field.focus()
           document.execCommand('insertText', false, links.join('\n'))
         }
         if (acceptsAttachments && paths.length > 0) {
-          await addFiles(await filesAtPaths(paths))
+          startAttaching(async () => addFiles(await filesAtPaths(paths)))
         }
       },
     })
@@ -1079,7 +1075,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             e.preventDefault()
             setIsDragging(false)
             if (acceptsAttachments) {
-              void addFiles(Array.from(e.dataTransfer.files))
+              startAttaching(() => addFiles(Array.from(e.dataTransfer.files)))
             }
           }}
         >
@@ -1097,7 +1093,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             multiple
             hidden
             onChange={(e) => {
-              void addFiles(Array.from(e.target.files ?? []))
+              startAttaching(() => addFiles(Array.from(e.target.files ?? [])))
               e.target.value = ''
             }}
           />
@@ -1233,7 +1229,9 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             footerEndElements={footerEndElements}
             // Empty + idle composer shows the voice-mode trigger in the send slot (swaps back to Send
             // once there's input); withheld in minimal mode and until config settles.
-            emptyStateAction={minimalMode || !configSettled ? undefined : <VoiceModeButton onStart={voice.start} />}
+            emptyStateAction={
+              isAttaching || minimalMode || !configSettled ? undefined : <VoiceModeButton onStart={voice.start} />
+            }
             // No overlay in minimal mode or for a sealed agent: its presence makes the textarea text transparent.
             renderOverlay={
               minimalMode || isSealedAgent

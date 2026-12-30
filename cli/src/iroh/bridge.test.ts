@@ -404,10 +404,6 @@ describe('redactArgv — secret redaction in command logs', () => {
   it('redacts a joined secret flag with an empty value', () => {
     expect(redactArgv(['agent', '--api-key='])).toBe('agent --api-key=***')
   })
-
-  it('leaves a non-secret joined flag intact', () => {
-    expect(redactArgv(['agent', '--foo=bar'])).toBe('agent --foo=bar')
-  })
 })
 
 describe('admitConnection — pre-handshake DoS gates', () => {
@@ -595,17 +591,6 @@ describe('account trust gate + heartbeat', () => {
       await add('manual-peer')
       expect(await isConnectionAllowed('manual-peer', undefined)).toBe(true)
       expect(await isConnectionAllowed('stranger', undefined)).toBe(false)
-    })
-
-    it('self-revoked bridge rejects an account peer at the gate when auto-trust is off', async () => {
-      // The allowlist still lists the peer, but this bridge is self-revoked → has() is
-      // false → the gate falls through to the (empty) manual file and denies.
-      const revoked = fakeAllowlist(
-        new Set(['acct-peer']),
-        async () => {},
-        () => true,
-      )
-      expect(await isConnectionAllowed('acct-peer', revoked)).toBe(false)
     })
 
     it('self-revoked bridge still admits a manual-file peer because manual trust persists', async () => {

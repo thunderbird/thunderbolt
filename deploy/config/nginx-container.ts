@@ -27,7 +27,8 @@ export const startNginx = async (name: string, options: string[]) => {
     '--name',
     name,
     '--publish',
-    '127.0.0.1::8080',
+    // Keep rootless Docker below Linux's default ephemeral range to avoid clashes with outgoing connections.
+    '127.0.0.1:20000-29999:8080',
     '--dns',
     unreachableDns,
     '--env',

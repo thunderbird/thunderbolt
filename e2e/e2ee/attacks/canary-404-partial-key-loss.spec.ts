@@ -202,7 +202,7 @@ const report = (label: string, loss: Loss, observed: Observed): void => {
   )
 }
 
-test.describe.serial('forged canary 404 after partial key loss', () => {
+test.describe('forged canary 404 after partial key loss', () => {
   test('control: AK and DEKs lost with an honest canary — neither side leaks', async ({ page }) => {
     test.setTimeout(240_000)
     const observed = await runScenario(page, 'ak-and-deks-lost', 'honest', `attacker-model-${crypto.randomUUID()}`)

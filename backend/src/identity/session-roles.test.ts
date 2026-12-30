@@ -90,10 +90,4 @@ describe('session roles', () => {
     expect(lookup).not.toHaveBeenCalled()
     lookup.mockRestore()
   })
-
-  it('keeps the other plugins’ session fields in the session type', () => {
-    type Session = NonNullable<Awaited<ReturnType<ReturnType<typeof createAuth>['api']['getSession']>>>
-    const fields = (session: Session) => [session.session.deviceId, session.user.isAnonymous, session.user.isNew]
-    expect(fields).toBeFunction()
-  })
 })

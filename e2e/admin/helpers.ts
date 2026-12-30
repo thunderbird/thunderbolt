@@ -5,12 +5,11 @@
 /**
  * Helpers for the admin screens' Playwright specs.
  *
- * - **Naming:** an admin spec is `e2e/admin-<area>.spec.ts`, at the top of `e2e/`. Only the `admin`
- *   (desktop) and `admin-narrow` (400 px) projects run it, against the admin stack in
- *   `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008 with the admin server on 8009
- *   in the same process, and two login-hint IdPs (`adminIdpUrls`). A spec that changes an org-wide
- *   policy is `admin-<area>.policies.spec.ts` instead, which only `admin-policies` runs, after the
- *   other two.
+ * - The `admin` project runs `e2e/admin-<area>.spec.ts` on desktop. The `admin-narrow` project repeats
+ *   tests tagged `@narrow` at 400 px. Put org-wide policy changes in `admin-<area>.policies.spec.ts`
+ *   so `admin-policies` runs them separately.
+ * - `playwright.config.ts` starts Vite on port 1427, the OIDC backend and admin server in one process
+ *   on ports 8008 and 8009, and two identity providers that accept login hints (`adminIdpUrls`).
  * - **Shared org:** every admin spec, in every worker, runs against the same organization. Use unique
  *   names and emails (`uniqueEmail`, `uniqueName`), never assert global counts or list positions,
  *   and never remove a bootstrap admin, so break-glass never fires by accident.
@@ -40,7 +39,7 @@ import {
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
-import { openSidebarOnMobile } from '../helpers'
+import { dismissAutomaticSyncSetup, openSidebarOnMobile, syncSetupDialog } from '../helpers'
 import { adminSpareIdpSecretPrefix, encodeLoginHint, type IdpIdentity } from './mock-idp'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
@@ -88,43 +87,15 @@ const readStoredToken = (storageState: StorageState) => {
 
 const signedInTimeoutMs = 30_000
 
-/** The backend refuses a second code for one address within 15 s; past that, it answers again. */
-export const otpCooldownMs = 15_250
-
-/**
- * Sign in by email code on the SSO deployment's fallback page, then wait for the chat UI. When the
- * address asked for a code moments ago (a worker restarted), wait out the backend's cooldown once.
- */
+/** Sign in by email code on the SSO deployment's fallback page, then wait for the chat UI. */
 export const signInByEmailCode = async (page: Page, email: string) => {
-  await closeSyncSetupWhenItOpens(page)
+  await dismissAutomaticSyncSetup(page, 'always')
   await page.goto('/sign-in/email-code')
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
-  const requestCode = async () => {
-    const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/v1/waitlist/join')
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    return (await response).status()
-  }
-  if ((await requestCode()) === 429) {
-    await page.waitForTimeout(otpCooldownMs)
-    expect(await requestCode()).toBe(200)
-  }
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.locator('input[autocomplete="one-time-code"]').fill(e2eSignInCode)
   await waitForChatPastSyncSetup(page)
 }
-
-/** The encrypted-sync setup wizard the app opens after sign-in. */
-const syncSetupDialog = (page: Page) => page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-
-/**
- * Close the "Set up encrypted sync" wizard whenever its Close button shows. No `times` limit, unlike
- * `dismissAutomaticSyncSetup`: the app opens it after sign-in, possibly after the chat has rendered, and
- * may reopen it, and no admin spec uses it on purpose. A handler only fires once Close is visible, so a
- * wizard still preparing blocks actions until Close appears, then gets closed.
- */
-const closeSyncSetupWhenItOpens = (page: Page) =>
-  page.addLocatorHandler(syncSetupDialog(page).getByRole('button', { name: 'Close', exact: true }), async (close) => {
-    await close.click()
-  })
 
 /** Wait for the chat `textarea` with the wizard gone. On failure the page state is attached. */
 const waitForChatPastSyncSetup = async (page: Page) => {
@@ -151,7 +122,7 @@ const attachSignInState = async (page: Page) => {
 
 /**
  * Ask for an email code for `email` and sign in with it, over HTTP. Answers the sign-in response, or the
- * code request's when the backend refused to send one (a 429 within `otpCooldownMs`). It never retries.
+ * code request's when the backend refused to send one.
  */
 export const requestEmailCodeSignIn = async (request: APIRequestContext, email: string) => {
   const headers = { Origin: adminAppUrl }
@@ -229,6 +200,7 @@ const passRenewBeforeMs = 30_000
  */
 export const createAdminApiRequest = (request: APIRequestContext, token: string) => {
   const held: { pass?: string; expiresAtMs: number } = { expiresAtMs: 0 }
+  const createdGroupIds: string[] = []
   const currentPass = async () => {
     if (held.pass && held.expiresAtMs - Date.now() > passRenewBeforeMs) {
       return held.pass
@@ -256,6 +228,7 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
 
   return {
     request: call,
+    createdGroupIds,
     /** A new member, signed in by email code over HTTP (open sign-up admits them). */
     seedMember: () => signInByApi(request, uniqueEmail()),
     findMember: async (email: string) => {
@@ -266,13 +239,13 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
       }
       return member
     },
-    /** The id of the connection or local group named `name`, for a test that created it in the UI. */
+    /** Look up a connection created in the UI. */
     connectionIdByName: async (name: string) => {
       const connections = await call<{ items: { id: string; name: string }[] }>('GET', 'admin/connections')
       return connections.items.find((connection) => connection.name === name)!.id
     },
     groupIdByName: async (name: string) => {
-      const groups = await call<ApiPage<AdminGroup>>('GET', 'admin/groups?limit=100&source=local')
+      const groups = await call<ApiPage<AdminGroup>>('GET', `admin/groups?source=local&q=${encodeURIComponent(name)}`)
       return groups.items.find((group) => group.name === name)!.id
     },
     /** Change an organization policy, which records one `org_policy.updated` event when the value differs. */
@@ -281,6 +254,7 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
     revokeAdmin: (userId: string) => call<AdminMember>('DELETE', `admin/members/${userId}/roles/admin`),
     seedGroup: async ({ name = uniqueName('Group'), memberIds = [] }: { name?: string; memberIds?: string[] } = {}) => {
       const group = await call<AdminGroup>('POST', 'admin/groups', { name })
+      createdGroupIds.push(group.id)
       for (const userId of memberIds) {
         await call('POST', `admin/groups/${group.id}/members`, { userId })
       }
@@ -309,6 +283,17 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
 
 export type AdminApiRequest = ReturnType<typeof createAdminApiRequest>
 
+/** The test may already have deleted the resource through the UI. */
+export const removeQuietly = async (adminApi: AdminApiRequest, path: string) => {
+  try {
+    await adminApi.request('DELETE', path)
+  } catch (error) {
+    if (!String(error).includes('answered 404')) {
+      throw error
+    }
+  }
+}
+
 /** Retire a connection a test created, SCIM side first, so the shared org keeps only live connections. */
 export const retireConnection = async (adminApi: AdminApiRequest, connectionId: string) => {
   const read = () => adminApi.request<AdminConnectionDetail>('GET', `admin/connections/${connectionId}`)
@@ -329,19 +314,9 @@ export const canaryStatus = async (request: APIRequestContext, token: string) =>
     await request.get(`${adminApiBaseUrl}/encryption/canary`, { headers: { Authorization: `Bearer ${token}` } })
   ).status()
 
-/** Ask for an email code and sign in over HTTP, waiting out the code cooldown once if it refuses. */
-export const requestEmailCodeSignInPastCooldown = async (request: APIRequestContext, email: string) => {
-  const first = await requestEmailCodeSignIn(request, email)
-  if (first.status() !== 429) {
-    return first
-  }
-  await new Promise((done) => setTimeout(done, otpCooldownMs))
-  return requestEmailCodeSignIn(request, email)
-}
-
-/** The HTTP status of an email-code sign-in for `email` right now: 200 when allowed, 403 when access is refused. Waits out the code cooldown once. */
+/** Try signing in by email code and return the HTTP status. */
 export const signInStatus = async (request: APIRequestContext, email: string) =>
-  (await requestEmailCodeSignInPastCooldown(request, email)).status()
+  (await requestEmailCodeSignIn(request, email)).status()
 
 /** SCIM requests as the identity provider makes them, with a connection's token. */
 export const createScimClient = (request: APIRequestContext, token: string) => {
@@ -474,24 +449,25 @@ export const pickDate = async (page: Page, label: string, date: Date) => {
   await grid.getByRole('button', { name: new RegExp(`^(Today, )?${day}(, selected)?$`) }).click()
 }
 
-/** Open the sidebar (a drawer at phone width), then switch it to the Admin section. */
 /** Open an item's panel on an admin list page by clicking its row, as a person does. */
 export const openAdminRow = async (page: Page, path: string, name: string) => {
   await page.goto(path)
   await page.getByRole('button', { name: `Open ${name}`, exact: true }).click()
 }
 
-/**
- * Open Members searched for `q`. Search narrows every row (members, link reviews, invitations), so
- * a row in the dimmed tail shows without paging through the org's members.
- */
-export const searchMembers = async (page: Page, q: string) => {
-  await page.goto('/admin/members')
+/** Filter the open Members list, including link reviews and invitations. */
+export const filterMembers = async (page: Page, q: string) => {
   // Wait for the page itself: a toggle clicked while it is still mounting can miss.
   await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible()
   // The page's search toggle; on desktop the sidebar's app-wide Search comes first.
   await page.getByRole('button', { name: 'Search', exact: true }).last().click()
   await page.getByPlaceholder('Search members').fill(q)
+}
+
+/** Open Members and find a row without paging through the whole organization. */
+export const searchMembers = async (page: Page, q: string) => {
+  await page.goto('/admin/members')
+  await filterMembers(page, q)
 }
 
 /** Open a member's panel: search Members for their email, then click their row. */
@@ -522,6 +498,7 @@ export const choosePanelAction = async (page: Page, item: string) => {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
+/** Open the sidebar at phone width, then switch to Admin. */
 export const openAdminSection = async (page: Page) => {
   await openSidebarOnMobile(page)
   await page.getByRole('navigation', { name: 'Sidebar sections' }).getByRole('button', { name: 'Admin' }).click()
@@ -556,7 +533,12 @@ export const adminTest = base.extend<
     await use(adminSession.storageState)
   },
   adminApi: async ({ request, adminSession }, use) => {
-    await use(createAdminApiRequest(request, adminSession.token))
+    const adminApi = createAdminApiRequest(request, adminSession.token)
+    await use(adminApi)
+    // Leftover groups can push the next test's group off the first page.
+    for (const groupId of adminApi.createdGroupIds) {
+      await removeQuietly(adminApi, `admin/groups/${groupId}`)
+    }
   },
   memberPage: async ({ browser, viewport }, use) => {
     const contexts: Awaited<ReturnType<Browser['newContext']>>[] = []

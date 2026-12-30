@@ -19,10 +19,10 @@ import postgres from 'postgres'
 export const postgresTestUrl = process.env.TEST_POSTGRES_URL
 
 /**
- * A fresh, migrated database on `TEST_POSTGRES_URL`, created for one suite. `close()` drops it, so
- * suites and `--rerun-each` passes never share rows.
+ * A fresh, migrated database on `TEST_POSTGRES_URL`. Workers share its rows but each has
+ * a separate connection pool. `close()` closes every pool and drops the database.
  */
-export const createPostgresTestDb = async () => {
+export const createPostgresTestDb = async (workerCount = 1) => {
   if (!postgresTestUrl) {
     throw new Error('TEST_POSTGRES_URL is not set')
   }
@@ -31,18 +31,23 @@ export const createPostgresTestDb = async () => {
   await admin.unsafe(`create database "${name}"`)
   const url = new URL(postgresTestUrl)
   url.pathname = `/${name}`
-  const client = postgres(url.toString(), { onnotice: () => {} })
-  const db = drizzle({ client, schema }) as unknown as typeof DbType
-  await migrate(db as unknown as Parameters<typeof migrate>[0], {
+  const clients = Array.from({ length: workerCount }, () => postgres(url.toString(), { onnotice: () => {} }))
+  const workers = clients.map((client) => drizzle({ client, schema }))
+  const [db] = workers
+  await migrate(db, {
     migrationsFolder: resolve(import.meta.dir, '../../drizzle'),
   })
   await ensureImplicitOrganization(db)
   return {
-    db,
+    db: db as typeof DbType,
+    workers,
     close: async () => {
-      await client.end()
-      await admin.unsafe(`drop database "${name}" with (force)`)
-      await admin.end()
+      try {
+        await Promise.all(clients.map((client) => client.end()))
+        await admin.unsafe(`drop database "${name}" with (force)`)
+      } finally {
+        await admin.end()
+      }
     },
   }
 }

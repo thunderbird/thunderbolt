@@ -99,11 +99,6 @@ describe('getPowerSyncOptions', () => {
       expect(options.database.dbFilename).toBe('thunderbolt.db')
     })
 
-    it('does not include flags', () => {
-      const options = getPowerSyncOptions('thunderbolt.db', 'default', true)
-      expect(options).not.toHaveProperty('flags')
-    })
-
     it('always includes the custom SharedWorker', () => {
       const options = getPowerSyncOptions('thunderbolt.db', 'default', true)
       expect(options).toHaveProperty('sync')
@@ -382,10 +377,9 @@ describe('PowerSync connection ownership', () => {
     // Disable only once the native connect is pending; earlier, the connect is still reading the key store.
     await nativeConnectStarted(powerSync)
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
-    const disabling = database.disconnectFromSync()
     connecting.resolve()
     disconnecting.resolve()
-    await Promise.all([opening, disabling])
+    await opening
     expect(events).toEqual(['connect', 'disconnect'])
     expect(database.isConnected).toBe(false)
     await database.close()

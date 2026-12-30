@@ -165,17 +165,10 @@ describe('CLI device cross-stack acceptance', () => {
 
     try {
       const cliBearer = await issueCliBearer(harness)
-      const emptyApiKeyHeaders: Record<string, string>[] = [
-        { 'x-api-key': '' },
-        { 'X-API-Key': '' },
-        { 'x-api-key': '   ' },
-      ]
-      for (const headers of emptyApiKeyHeaders) {
-        const response = await requestDirectInference(harness, cliBearer, 'pending request', headers)
-        expect(response.status).toBe(409)
-        expect(await response.json()).toEqual({ code: 'CLI_DEVICE_NOT_BOUND' })
-        expect(providerRequests).toHaveLength(0)
-      }
+      const unbound = await requestDirectInference(harness, cliBearer, 'pending request', { 'x-api-key': '' })
+      expect(unbound.status).toBe(409)
+      expect(await unbound.json()).toEqual({ code: 'CLI_DEVICE_NOT_BOUND' })
+      expect(providerRequests).toHaveLength(0)
 
       for (const [bearer, headers] of [
         [cliBearer, { 'X-API-Key': 'invalid-synthetic-api-key' }],

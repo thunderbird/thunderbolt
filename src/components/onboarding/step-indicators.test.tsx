@@ -86,24 +86,6 @@ describe('StepIndicators', () => {
   })
 
   describe('Visual structure', () => {
-    it('should have proper container structure', () => {
-      render(<StepIndicators currentStep={2} totalSteps={4} />)
-
-      const container = document.querySelector('.flex.justify-center.gap-2')
-      expect(container).toBeInTheDocument()
-    })
-
-    it('should have proper indicator styling', () => {
-      render(<StepIndicators currentStep={1} totalSteps={3} />)
-
-      const indicators = document.querySelectorAll('.h-2.w-2.rounded-full')
-      indicators.forEach((indicator) => {
-        expect(indicator).toHaveClass('h-2')
-        expect(indicator).toHaveClass('w-2')
-        expect(indicator).toHaveClass('rounded-full')
-      })
-    })
-
     it('should continue one gradient across the indicators', () => {
       render(<StepIndicators currentStep={5} totalSteps={5} />)
 
@@ -192,13 +174,6 @@ describe('StepIndicators', () => {
   })
 
   describe('Accessibility', () => {
-    it('should render without accessibility issues', () => {
-      render(<StepIndicators currentStep={2} totalSteps={5} />)
-
-      const container = document.querySelector('.flex.justify-center.gap-2')
-      expect(container).toBeInTheDocument()
-    })
-
     it('should maintain consistent structure across re-renders', () => {
       const { rerender } = render(<StepIndicators currentStep={1} totalSteps={3} />)
 

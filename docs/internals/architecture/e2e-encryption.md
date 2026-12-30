@@ -877,11 +877,11 @@ The script boots `powersync-service/docker-compose.yml` on dedicated ports (5434
 
 A cold full run is ~25 min, most of it a `vite build`, the Docker boot, and strictly serial tests. Three levers collapse that — combine them freely:
 
-| Flag / env                           | What it skips                         | Notes                                                                                                                                                                                                          |
-| ------------------------------------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--keep`                             | Docker boot + teardown on repeat runs | Leaves the harness up under a stable compose project (`thunderbolt-e2ee-keep`) and reuses it; a second run's boot is a no-op. Tear down with the command it prints on exit.                                    |
-| `--skip-build` (`E2EE_SKIP_BUILD=1`) | the cold `vite build`                 | Reuses the existing `dist/`. Safe for spec/backend-only changes; **do one build after any frontend change** or you test a stale bundle.                                                                        |
-| `E2EE_WORKERS=N`                     | serial execution                      | Parallelizes across spec _files_ (`fullyParallel` stays off). `N=4` on a 10-core Mac measured ~2.4× faster and stayed green; the suite is load-sensitive, so raise deliberately and drop back if a run flakes. |
+| Flag / env                           | What it skips                            | Notes                                                                                                                                                                             |
+| ------------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--keep`                             | Docker startup and teardown between runs | Reuses the Compose project `thunderbolt-e2ee-keep`. Run the command printed on exit when you finish.                                                                              |
+| `--skip-build` (`E2EE_SKIP_BUILD=1`) | `vite build`                             | Reuses `dist/`. Rebuild after a frontend change so you test the new bundle.                                                                                                       |
+| `E2EE_WORKERS=N`                     | serial execution                         | Runs tests in parallel. Each `describe.serial` block stays on one worker. Four workers cut runtime by about 2.4× on a 10-core Mac. Reduce the count if tests time out under load. |
 
 ```bash
 # once per session (build + boot, kept warm):
@@ -900,4 +900,6 @@ docker compose -p thunderbolt-e2ee-keep -f powersync-service/docker-compose.yml 
 
 ### CI (`.github/workflows/e2e.yml`)
 
-The `powersync-e2ee` job is **sharded 4 ways** (`--shard=i/4`) and runs **`E2EE_WORKERS=2`** in each shard. The harness boots in under a minute, so nearly all of a shard's time is tests, and with one worker each shard took 5–7 min. The suite throws false failures under load, so CI stops at 2 workers on its 4-vCPU runners; drop back to 1 if shards start flaking. `--skip-build` is deliberately **not** used in CI: each shard is a fresh parallel runner, so a per-shard build overlaps rather than stacks.
+The `powersync-e2ee` job splits the tests across four runners. Each builds its own frontend and runs two tests at a time (`E2EE_WORKERS=2`). The first shard gets fewer tests because its `canary-404-*` cases take about twice as long as the others. Playwright reads the split from `PWTEST_SHARD_WEIGHTS`. If the runners start timing out under load, try one worker per shard.
+
+The fourth runner starts a fresh backend with `E2E_PASSKEY_ENABLED=true` for the passkey tests. That setting changes the sync setup, so the other tests run with it off. Only the passkey run uses `--skip-build` because the same runner just built the frontend.

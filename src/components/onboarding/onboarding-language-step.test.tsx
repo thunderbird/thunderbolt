@@ -34,12 +34,6 @@ describe('OnboardingLanguageStep', () => {
 
   const renderStep = () => render(<OnboardingLanguageStep />, { wrapper: createTestProvider() })
 
-  it('renders the language prompt', () => {
-    renderStep()
-
-    expect(screen.getByText('Which language do you prefer?')).toBeInTheDocument()
-  })
-
   it('exposes a labelled language picker', () => {
     renderStep()
 

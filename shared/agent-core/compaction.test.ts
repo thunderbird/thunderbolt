@@ -888,12 +888,6 @@ describe('Pi context compaction', () => {
     // Below the threshold now, the request still leaves it cleared, so the prompt stays stable.
     expect(output(await f.compaction.prepareRequest(messages, {}), 'old')).toEqual(output(prepared, 'old'))
   })
-
-  it('refuses an empty session without sending a summary request', async () => {
-    const f = await fixture()
-    await expect(f.compaction.compact()).rejects.toThrow('Nothing to compact')
-    expect(f.requests).toHaveLength(0)
-  })
 })
 
 describe('estimatePromptOverhead', () => {

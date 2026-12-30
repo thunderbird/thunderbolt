@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { pseudoLocale } from '@shared/i18n/locales'
 import { describe, expect, it } from 'bun:test'
 import { languageLabel, languageOptions } from './language-options'
 import { settableLocales } from './resolve-locale'
@@ -26,18 +25,6 @@ describe('languageOptions', () => {
     expect(labels.fr).toBe('Français')
     expect(labels.es).toBe('Español')
     expect(labels.ja).toBe('日本語')
-  })
-
-  /**
-   * `Intl.DisplayNames` has no endonym for a made-up tag, and the pseudo-locale
-   * only exists in dev builds — when present it carries the hardcoded label
-   * rather than whatever ICU improvises for `en-XA`.
-   */
-  it('never lets the pseudo-locale carry an ICU-derived label', () => {
-    const pseudoOption = languageOptions.find((option) => option.value === pseudoLocale)
-    if (pseudoOption) {
-      expect(pseudoOption.label).toBe('Pseudo-locale (en-XA)')
-    }
   })
 })
 

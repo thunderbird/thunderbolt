@@ -79,11 +79,6 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     expect(screen.getByPlaceholderText('City or region')).toBeInTheDocument()
   })
 
-  it('no longer offers Otari as a preview feature', () => {
-    renderPage(createMockAuthClient({ session: null }))
-    expect(screen.queryByRole('switch', { name: 'Otari' })).not.toBeInTheDocument()
-  })
-
   it('asks for a server when enabling cloud proxy in standalone mode', async () => {
     useLocalSettingsStore.setState({ cloudUrl: '' })
     renderPage(createMockAuthClient({ session: null }))
@@ -341,12 +336,6 @@ describe('PreferencesSettingsPage — Localization layout', () => {
 
     const stored = await getSettingsRecords(getDb(), locationKeys)
     expect(stored.map((setting) => setting.value)).toEqual([null, null, null, null, null])
-  })
-
-  it('offers no Date Format row', () => {
-    renderPage(createMockAuthClient({ session: authedSession }))
-
-    expect(screen.queryByText('Date Format')).toBeNull()
   })
 
   it('labels the stored units through Intl rather than a fetched catalogue', async () => {

@@ -24,4 +24,6 @@ The design comes from Chris Roth's admin prototype (PR #1379), which adapted wor
 ## Tests
 
 `bun run test:admin` runs `admin/**/*.test.{ts,tsx}` with `admin/bunfig.toml`; `bun run test` includes it. The
-Playwright specs are `e2e/admin-<area>.spec.ts`, run by the `admin` and `admin-narrow` projects.
+Playwright specs are `e2e/admin-<area>.spec.ts`. The `admin` project runs them all except the
+`admin-<area>.policies.spec.ts` ones, which change org-wide policies and run only in `admin-policies`. `admin-narrow`
+runs the tests tagged `@narrow` at phone width.

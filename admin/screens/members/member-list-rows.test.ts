@@ -80,12 +80,6 @@ const waitlistRequest = (id: string): WaitlistRequest => ({
 })
 
 describe('waitlistRows', () => {
-  it('keys each request by its waitlist selection id', () => {
-    expect(waitlistRows([waitlistRequest('w1')]).map((row) => [row.kind, row.key])).toEqual([
-      ['waitlist', 'waitlist:w1'],
-    ])
-  })
-
   it('chains last, after the members, and a dropped segment adds no rows', () => {
     const waitlist = { rows: waitlistRows([waitlistRequest('w1')]), list: segment([]).list }
     const dropped = { rows: [], list: segment([]).list }

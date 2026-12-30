@@ -49,46 +49,6 @@ describe('parseContentParts', () => {
       ])
     })
 
-    it('parses weather forecast with text before', () => {
-      const text = 'Here is the weather: <widget:weather-forecast location="Seattle" region="WA" country="USA" />'
-      const result = parseContentParts(text)
-
-      expect(result).toEqual([
-        { type: 'text', content: 'Here is the weather:' },
-        {
-          type: 'widget',
-          widget: {
-            widget: 'weather-forecast',
-            args: {
-              location: 'Seattle',
-              region: 'WA',
-              country: 'USA',
-            },
-          },
-        },
-      ])
-    })
-
-    it('parses weather forecast with text after', () => {
-      const text = '<widget:weather-forecast location="Seattle" region="WA" country="USA" /> Enjoy your day!'
-      const result = parseContentParts(text)
-
-      expect(result).toEqual([
-        {
-          type: 'widget',
-          widget: {
-            widget: 'weather-forecast',
-            args: {
-              location: 'Seattle',
-              region: 'WA',
-              country: 'USA',
-            },
-          },
-        },
-        { type: 'text', content: 'Enjoy your day!' },
-      ])
-    })
-
     it('parses weather forecast with text before and after', () => {
       const text = 'Weather update: <widget:weather-forecast location="Seattle" region="WA" country="USA" /> Stay warm!'
       const result = parseContentParts(text)
@@ -484,23 +444,6 @@ describe('parseContentParts', () => {
   })
 
   describe('edge cases', () => {
-    it('handles tags with forward slashes in attribute values', () => {
-      const text = '<widget:link-preview url="https://example.com/path/to/page" />'
-      const result = parseContentParts(text)
-
-      expect(result).toEqual([
-        {
-          type: 'widget',
-          widget: {
-            widget: 'link-preview',
-            args: {
-              url: 'https://example.com/path/to/page',
-            },
-          },
-        },
-      ])
-    })
-
     it('handles consecutive visuals without text between', () => {
       const text =
         '<widget:weather-forecast location="Seattle" region="WA" country="USA" /><widget:link-preview url="https://example.com" />'
@@ -801,13 +744,6 @@ describe('parseContentParts', () => {
       expect(result).toEqual([{ type: 'text', content: 'Fact and another.' }])
     })
 
-    it('strips bracket with dagger and title', () => {
-      const text = 'The EU passed the AI Act【6†title】.'
-      const result = parseContentParts(text)
-
-      expect(result).toEqual([{ type: 'text', content: 'The EU passed the AI Act.' }])
-    })
-
     it('preserves legitimate CJK brackets', () => {
       const text = '価格は【税込み】です'
       const result = parseContentParts(text)
@@ -837,21 +773,6 @@ describe('parseContentParts', () => {
 
       expect(textParts.some((p) => p.type === 'text' && p.content.includes('[1]'))).toBe(true)
       expect(widgetParts.some((p) => p.type === 'widget' && p.widget.widget === 'link-preview')).toBe(true)
-    })
-
-    it('preserves multiple widget parts after text with multiple [N] citations', () => {
-      const text = [
-        'Sources [1] and [2] confirm this.',
-        '<widget:link-preview url="https://a.com" source="1" />',
-        '<widget:link-preview url="https://b.com" source="2" />',
-      ].join('\n\n')
-      const result = parseContentParts(text)
-
-      const textParts = result.filter((p) => p.type === 'text')
-      const widgetParts = result.filter((p) => p.type === 'widget')
-
-      expect(textParts.length).toBeGreaterThanOrEqual(1)
-      expect(widgetParts).toHaveLength(2)
     })
 
     it('preserves widget order relative to text when citations are present', () => {

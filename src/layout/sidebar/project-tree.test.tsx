@@ -558,8 +558,9 @@ it('keeps an editor draft when live projects push its row out of the preview', a
     triggerChangeRef.current!(['projects'])
     await getClock().runAllAsync()
   })
-  await waitForElement(() => screen.queryByRole('button', { name: 'Arrived through sync' }))
-  expect(screen.queryByRole('button', { name: 'Editing' })).toBeNull()
+  // The open dialog hides the tree from role queries, so these two look at hidden elements too.
+  await waitForElement(() => screen.queryByRole('button', { name: 'Arrived through sync', hidden: true }))
+  expect(screen.queryByRole('button', { name: 'Editing', hidden: true })).not.toBeInTheDocument()
   expect(screen.getByRole('dialog', { name: 'Project settings' })).toBe(editor)
   expect(within(editor).getByRole('textbox', { name: 'Name' })).toHaveValue('Unsaved draft')
   await act(async () => {

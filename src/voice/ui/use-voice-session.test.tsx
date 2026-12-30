@@ -49,14 +49,6 @@ describe('toReplyChat', () => {
     await toReplyChat(chatInstance).sendMessage({ text: 'Go on' })
     expect(chatInstance.sendMessage).toHaveBeenCalledTimes(1)
   })
-
-  it('sends a voice turn once the chat is on the built-in agent', async () => {
-    const chatInstance = setupPrivateThread(builtInAgent)
-
-    await toReplyChat(chatInstance).sendMessage({ text: 'Go on' })
-
-    expect(chatInstance.sendMessage).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('hosted voice sign-in gate', () => {

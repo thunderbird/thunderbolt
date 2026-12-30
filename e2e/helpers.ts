@@ -5,22 +5,22 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
-const e2eSignInCode = '12345678'
+export const e2eSignInCode = '12345678'
 
 /**
- * The backend refuses a second code for the same email within `defaultCooldownMs` (15 s, waitlist/routes.ts; 15_250
- * adds a margin); `wait` sleeps out what remains for an address this process already asked. Tests inject `now` and
- * `sleep`.
+ * Wait out the 15-second limit between codes for one email, plus 250 ms for the round trip.
+ * Playwright disables that limit in its test backends. QA replays keep it.
  */
 export const createOtpCooldown = (
   now = Date.now,
   sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+  cooldownMs = Number(process.env.TEST_OTP_COOLDOWN_MS ?? 15_250),
 ) => {
   const requestTimes = new Map<string, number>()
   return {
     wait: async (email: string) => {
       const lastRequest = requestTimes.get(email)
-      const remaining = lastRequest === undefined ? 0 : 15_250 - (now() - lastRequest)
+      const remaining = lastRequest === undefined ? 0 : cooldownMs - (now() - lastRequest)
       if (remaining > 0) {
         await sleep(remaining)
       }
@@ -32,18 +32,26 @@ export const createOtpCooldown = (
 
 const otpCooldown = createOtpCooldown()
 
-/** Non-sync scenarios defer encryption setup; sync scenarios complete the automatically offered wizard. */
-export const dismissAutomaticSyncSetup = async (page: Page) => {
-  await page.addLocatorHandler(
-    page
-      .getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-      .getByRole('button', { name: 'Close', exact: true }),
+/** The same wizard opens after sign-in and from Preferences. */
+export const syncSetupDialog = (page: Page) => page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+
+/** Admin tests can dismiss every prompt. Other tests may open the wizard themselves after sign-in. */
+export const dismissAutomaticSyncSetup = (page: Page, mode: 'once' | 'always' = 'once') =>
+  page.addLocatorHandler(
+    syncSetupDialog(page).getByRole('button', { name: 'Close', exact: true }),
     async (close) => {
-      await close.click()
+      try {
+        // WebKit can keep waiting for the button to stop moving even after it accepts keyboard input.
+        await close.press('Enter', { timeout: 5_000 })
+      } catch (error) {
+        // A navigation may have dismissed the wizard first.
+        if (await close.isVisible()) {
+          throw error
+        }
+      }
     },
-    { times: 1 },
+    mode === 'once' ? { times: 1 } : undefined,
   )
-}
 
 /**
  * Signs in up to the code and awaits nothing after it, so it works with onboarding on. Signing in again with the same
@@ -70,6 +78,8 @@ export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUI
 export const loginViaEmailCode = async (page: Page, email?: string) => {
   const signedIn = await enterEmailCode(page, email)
   await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+  // A pending sign-in handler could dismiss the next sync dialog the test opens.
+  await expect(page.getByTestId('sync-setup-backdrop')).toHaveCount(0)
   return signedIn
 }
 
@@ -130,28 +140,30 @@ export const openSidebarOnMobile = async (page: Page) => {
   await expect(openDrawer).toBeVisible()
 }
 
-/**
- * Open the account menu, click "Log out", confirm in the modal, and wait
- * for the signed-out landing page to appear.
- *
- * Expects the caller to have already authenticated (e.g. via loginViaOidc / loginViaSaml).
- */
-export const logoutViaSidebar = async (page: Page, option: 'keep' | 'delete' = 'keep') => {
+/** Signing out replaces the document. Wait for the app to start again at the signed-out URL. */
+export const expectSignedOut = async (page: Page) => {
+  await expect(page).toHaveURL(/\/signed-out$/)
+  await expect(page.getByRole('heading', { name: 'Signed Out', exact: true })).toBeVisible({ timeout: 30_000 })
+}
+
+const logoutLabels = { accountMenu: 'Account menu', logOut: 'Log out', deleteDataFromDevice: 'Delete data from device' }
+
+/** Open the confirmation dialog without signing out. */
+export const openLogoutDialog = async (page: Page, labels = logoutLabels) => {
   await openSidebarOnMobile(page)
-  const accountTrigger = page.locator('[data-sidebar="footer"]').getByRole('button').first()
-  await accountTrigger.click()
-  await page.getByText('Log out', { exact: true }).click()
+  await page.getByRole('button', { name: labels.accountMenu, exact: true }).click()
+  await page.getByRole('button', { name: labels.logOut, exact: true }).click()
+  return page.getByRole('dialog', { name: labels.logOut })
+}
 
-  // Pick the data option if "delete" is requested (default is "keep")
+/** Sign out through the account menu and wait for the signed-out page. */
+export const logoutViaSidebar = async (page: Page, option: 'keep' | 'delete' = 'keep', labels = logoutLabels) => {
+  const dialog = await openLogoutDialog(page, labels)
   if (option === 'delete') {
-    await page.getByText('Delete data from device').click()
+    await dialog.getByText(labels.deleteDataFromDevice, { exact: true }).click()
   }
-
-  // Confirm logout
-  await page.getByRole('button', { name: 'Log out' }).click()
-
-  // Should land on the signed-out page
-  await expect(page.getByRole('heading', { name: 'Signed Out' })).toBeVisible({ timeout: 10_000 })
+  await dialog.getByRole('button', { name: labels.logOut, exact: true }).click()
+  await expectSignedOut(page)
 }
 
 /**

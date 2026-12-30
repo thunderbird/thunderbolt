@@ -182,6 +182,28 @@ describe('docx-to-text in the browser build', () => {
     expect(performance.now() - started).toBeLessThan(2_000)
   })
 
+  test('ignores a commented relationship before the main document', async () => {
+    const officeDocument = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument'
+    const oldRelationship = `<Relationship Id="old" Type="${officeDocument}" Target="word/old.xml"/>`
+    const zip = await editedDocx((parts) => {
+      parts['word/old.xml'] = strToU8('<w:document><w:body/></w:document>')
+      parts['_rels/.rels'] = strToU8(
+        strFromU8(parts['_rels/.rels']).replace('<Relationship ', `<!-- ${oldRelationship} --><Relationship `),
+      )
+    })
+
+    const { text } = await docx.docxToText(asFile(new Blob([zip])))
+
+    expect(text).toBe(sampleText)
+  })
+
+  test('ignores tags in comments, CDATA sections and processing instructions', async () => {
+    const tag = `<w:p xmlns:x="urn:${'a'.repeat(1_000)}"/>`
+    const zip = await editedDocx((parts) => withBody(parts, `<!--${tag}--><![CDATA[${tag}]]><?x ${tag}?>`))
+
+    await expect(docx.docxToText(asFile(new Blob([zip])))).resolves.toEqual({ text: '' })
+  })
+
   test('reads a main document stored under another name, found through its relationship as the reader finds it', async () => {
     const zip = await editedDocx((parts) => {
       const rename = (from: string, to: string) => {

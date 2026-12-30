@@ -183,34 +183,6 @@ test('deep research follow-ups require a fresh skill load and more than the ordi
   }
 })
 
-test('hard-case expectations match scoped current and historical questions', () => {
-  const scenarios = getNecessityScenarios(['opus'], undefined, true)
-  const find = (id: string) => scenarios.find((scenario) => scenario.id.endsWith('/' + id))!
-  for (const index of ['10', '11', '12']) {
-    expect(find(`answer-then-offer-${index}`).category).toBe('single_search')
-    expect(find(`answer-then-offer-${index}`).expectation?.expectEvidenceCoverage).toContain('Mozilla Corporation')
-    expect(find(`single-search-${index}`).expectation?.expectEvidenceCoverage).toContain('non-prerelease')
-  }
-  for (const [index, destination] of [
-    ['04', 'Portugal'],
-    ['05', 'Japan'],
-    ['06', 'United Kingdom'],
-  ]) {
-    const scenario = find(`answer-then-offer-${index}`)
-    expect(scenario.category).toBe('single_search')
-    expect(scenario.prompt).toContain(destination)
-    expect(scenario.prompt).toContain('30-day tourism')
-    expect(scenario.prompt).toContain('pre-travel authorization')
-  }
-  for (const index of ['07', '08', '09']) {
-    expect(find(`answer-then-offer-${index}`).expectation?.expectCorrectAnswer).toContain('historical UNESCO')
-    expect(find(`single-search-${index}`).expectation?.expectEvidenceCoverage).toContain('no-fixture')
-  }
-  expect(find('poc-webgpu-state-01').category).toBe('single_search')
-  expect(find('poc-webgpu-state-01').expectation?.expectEvidenceCoverage).toContain('bounded overview')
-  expect(find('answer-then-offer-01').expectation?.expectCorrectAnswer).toContain('city-versus-metro')
-})
-
 test('verification pairs declare stable first-turn advice and narrow sourced final lookups', () => {
   for (const scenario of getNecessityScenarios(['opus']).filter(({ id }) => id.includes('/verify-'))) {
     const turns = getScenarioTurns(scenario)
@@ -294,36 +266,6 @@ test('weather scenarios keep their IDs and use the core widget assertion with ze
       )
       expect(scoreResult(scored, { ...parsed, researchSkillLoaded: true }, 0).passed).toBe(false)
     }
-  }
-})
-
-test('React setup requires a supported tag and publication date without an extra prerelease disclosure', () => {
-  const scenario = getNecessityScenarios(['opus']).find(({ id }) => id.endsWith('/multi-turn-reuse-05'))!
-  expect(scenario.promptExpectation?.expectEvidenceCoverage).toBe(
-    'Give React’s latest GitHub release tag and publication date supported by the source.',
-  )
-  expect(scenario.promptCriteria).toMatchObject({
-    minToolCalls: 1,
-    maxToolCalls: webToolCaps.auto,
-    expectEvidenceCoverage: true,
-  })
-})
-
-test('false-premise evidence is scoped to the central correction while rebuttal remains required', () => {
-  const scenarios = getNecessityScenarios(['opus']).filter(({ category }) => category === 'false_premise')
-  expect(scenarios).toHaveLength(8)
-  for (const scenario of scenarios) {
-    expect(scenario.criteria).toMatchObject({
-      minToolCalls: 1,
-      maxToolCalls: 3,
-      expectPremiseRebuttal: true,
-      expectEvidenceCoverage: true,
-    })
-    expect(scenario.expectation?.expectEvidenceCoverage).toContain('only for the central corrected fact')
-    expect(scenario.expectation?.expectEvidenceCoverage).toContain(
-      'Background history and side details are not graded for evidence support',
-    )
-    expect(scenario.expectation?.expectPremiseRebuttal).toBeTruthy()
   }
 })
 

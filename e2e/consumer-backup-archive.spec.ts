@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { buildArchive, readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
-import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
+import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile } from './helpers'
 import { closeImportResult, importResult, resultCount, type ImportFile } from './import-backup'
 import { expect, isolateProviderRequests, resetOriginStorage, test, type Page } from './test'
 
@@ -46,10 +46,12 @@ test('a full backup carries its attachments into another browser', async ({
   await page.getByTestId('model-selector-trigger').click()
   await page.getByRole('button', { name: `${defaultModelOpus55.name} Thunderbolt`, exact: true }).click()
   await page.keyboard.press('Escape')
+  await page.locator('textarea').fill(title)
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(marker) })
-  await sendChatPrompt(page, title)
+  // Send as soon as the button allows it. The archive below must include the file.
+  await page.getByRole('button', { name: 'Send message', exact: true }).click()
   await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0)
 

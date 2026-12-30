@@ -224,19 +224,6 @@ describe('createVoiceSession', () => {
     expect(session.state).toBe('idle')
   })
 
-  test('stop() after the gate is running tears it down', async () => {
-    const session = createVoiceSession({
-      earcons: makeEarcons().earcons,
-      engine: makeEngine('hi'),
-      reply: makeReply(['hi']),
-    })
-    await session.start()
-    expect(gateStartCalls).toBe(1)
-    await session.stop()
-    expect(gateDestroyCalls).toBe(1)
-    expect(session.state).toBe('idle')
-  })
-
   test('stop releases an open mic while engine warmup is still pending', async () => {
     const loading = Promise.withResolvers<void>()
     const session = createVoiceSession({

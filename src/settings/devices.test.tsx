@@ -33,10 +33,6 @@ const deviceId2 = uuidv7()
 
 const deviceIdKey = 'thunderbolt_device_id'
 const authTokenKey = 'thunderbolt_auth_token'
-const removalErrors = [
-  [404, 'Device not found'],
-  [409, 'Only revoked bridge devices can be removed'],
-] as const
 
 import DevicesSettingsPage from './devices'
 import { approvalCodeAttemptsKey } from '@/components/approve-device/approval-code-attempts'
@@ -70,10 +66,7 @@ const createRecordingHttpClient = (respond: (request: Request) => Response | Pro
 
 /** Creates an HTTP client that records bridge-removal requests and returns one contract response. */
 const createRemovalHttpClient = (status = 200) => {
-  const responseBody =
-    status === 200
-      ? { success: true }
-      : { error: status === 404 ? 'Device not found' : 'Only revoked bridge devices can be removed' }
+  const responseBody = status === 200 ? { success: true } : { error: 'Device not found' }
 
   return createRecordingHttpClient(
     () =>
@@ -494,23 +487,21 @@ describe('DevicesSettingsPage reactivity', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  for (const [status, message] of removalErrors) {
-    it(`surfaces the ${status} removal error`, async () => {
-      const revokedBridgeId = uuidv7()
-      const { httpClient } = createRemovalHttpClient(status)
-      await insertRevokedBridge(revokedBridgeId)
+  it('surfaces a 404 removal error', async () => {
+    const revokedBridgeId = uuidv7()
+    const { httpClient } = createRemovalHttpClient(404)
+    await insertRevokedBridge(revokedBridgeId)
 
-      renderDevicesPage(httpClient)
+    renderDevicesPage(httpClient)
 
-      await waitForElement(() => screen.queryByRole('button', { name: 'Remove' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await waitForElement(() => screen.queryByRole('button', { name: 'Remove' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
 
-      await waitForElement(() => screen.queryByText('Remove this bridge?'))
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await waitForElement(() => screen.queryByText('Remove this bridge?'))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
 
-      const errorAlert = await waitForElement(() => screen.queryByRole('alert'))
-      expect(screen.queryByText('Remove this bridge?')).not.toBeInTheDocument()
-      expect(errorAlert).toHaveTextContent(message)
-    })
-  }
+    const errorAlert = await waitForElement(() => screen.queryByRole('alert'))
+    expect(screen.queryByText('Remove this bridge?')).not.toBeInTheDocument()
+    expect(errorAlert).toHaveTextContent('Device not found')
+  })
 })

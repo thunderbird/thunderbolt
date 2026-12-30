@@ -76,10 +76,6 @@ describe('parseWireValue', () => {
     expect(parseWireValue(v1Value)).toBeNull()
   })
 
-  test('returns null for plaintext', () => {
-    expect(parseWireValue('nope')).toBeNull()
-  })
-
   test('returns null when segments are missing or malformed', () => {
     expect(parseWireValue('__enc:v2:0')).toBeNull() // no iv/ct
     expect(parseWireValue('__enc:v2::iv:ct')).toBeNull() // empty key_id

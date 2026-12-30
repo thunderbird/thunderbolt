@@ -47,18 +47,6 @@ describe('OnboardingCelebrationStep', () => {
   })
 
   describe('UI rendering', () => {
-    it('should render celebration UI correctly', () => {
-      renderComponent()
-
-      expect(screen.getByText("You're all set! 🎉")).toBeInTheDocument()
-    })
-
-    it('should render celebration message', () => {
-      renderComponent()
-
-      expect(screen.getByText("You're all set! 🎉")).toBeInTheDocument()
-    })
-
     it('should render celebration icon', () => {
       renderComponent()
 
@@ -70,112 +58,13 @@ describe('OnboardingCelebrationStep', () => {
     })
   })
 
-  describe('Visual structure', () => {
-    it('should display celebration icon with proper styling', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toBeInTheDocument()
-    })
-
-    it('should have proper text styling', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toHaveClass('text-2xl')
-    })
-  })
-
-  describe('Icon structure', () => {
-    it('should display CheckCircle icon', () => {
-      renderComponent()
-
-      const iconContainer = screen
-        .getByText("You're all set! 🎉")
-        .closest('div')
-        ?.parentElement?.querySelector('.mx-auto')
-      expect(iconContainer).toBeInTheDocument()
-    })
-  })
-
   describe('Accessibility', () => {
-    it('should have proper text structure', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toBeInTheDocument()
-    })
-
     it('should have proper text hierarchy', () => {
       renderComponent()
 
       const message = screen.getByText("You're all set! 🎉")
       expect(message).toBeInTheDocument()
       expect(message.tagName).toBe('H2')
-    })
-
-    it('should maintain accessibility with proper contrast', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toBeInTheDocument()
-    })
-  })
-
-  describe('Content validation', () => {
-    it('should display correct celebration message', () => {
-      renderComponent()
-
-      expect(screen.getByText("You're all set! 🎉")).toBeInTheDocument()
-    })
-
-    it('should display emoji correctly', () => {
-      renderComponent()
-
-      expect(screen.getByText(/🎉/)).toBeInTheDocument()
-    })
-
-    it('should have proper text content', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toHaveTextContent("You're all set! 🎉")
-    })
-  })
-
-  describe('Edge cases', () => {
-    it('should handle component rendering without errors', () => {
-      expect(() => renderComponent()).not.toThrow()
-    })
-
-    it('should maintain proper structure with all elements', () => {
-      renderComponent()
-
-      expect(screen.getByText("You're all set! 🎉")).toBeInTheDocument()
-    })
-
-    it('should display emoji correctly', () => {
-      renderComponent()
-
-      expect(screen.getByText(/🎉/)).toBeInTheDocument()
-    })
-  })
-
-  describe('Visual elements', () => {
-    it('should have proper icon styling', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toBeInTheDocument()
-    })
-  })
-
-  describe('Content structure', () => {
-    it('should have proper content hierarchy', () => {
-      renderComponent()
-
-      const message = screen.getByText("You're all set! 🎉")
-      expect(message).toBeInTheDocument()
     })
   })
 })

@@ -696,10 +696,10 @@ describe('PPTX preview in the side panel', () => {
     }
   })
 
-  test('says a deck it cannot read cannot be previewed, and Download still works', async () => {
+  test('shows a notice instead of a preview for an unreadable deck and keeps Download enabled', async () => {
     const logged = spyOn(console, 'error').mockImplementation(() => {})
     try {
-      render(
+      const { container } = render(
         <HttpClientProvider httpClient={haystackClient(new Blob(['not a deck'], { type: pptxMime }))}>
           <ContentViewProvider trackEvent={mock()}>
             <PdfSidebarViewer fileId="deck-2" fileName="review.pptx" />
@@ -711,6 +711,7 @@ describe('PPTX preview in the side panel', () => {
       }
 
       expect(screen.getByText("This presentation can't be previewed")).toBeInTheDocument()
+      expect(container.querySelector('iframe')).toBeNull()
       expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
     } finally {
       logged.mockRestore()

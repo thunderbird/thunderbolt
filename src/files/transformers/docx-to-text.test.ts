@@ -2,13 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { bundleForBrowser } from '@/test-utils/bundle-for-browser'
-import { sampleDocx, sampleDocxText } from '@/test-utils/sample-docx'
-import type * as DocxToText from './docx-to-text'
+import { strToU8, zipSync } from 'fflate'
 import { docxToText } from './docx-to-text'
 
 // Resolved from mammoth, as the bundle resolves it: the app's own xmldom is another copy.
@@ -33,14 +29,6 @@ const asFile = (blob: Blob) => ({
 const docxWithBody = (body: string) =>
   new Blob([zipSync({ 'word/document.xml': strToU8(`<w:document><w:body>${body}</w:body></w:document>`) })])
 
-/** The sample document with its parts changed by `edit`. */
-const editedSample = async (edit: (parts: Record<string, Uint8Array>) => void) => {
-  const parts = unzipSync(new Uint8Array(await (await sampleDocx()).arrayBuffer()))
-  edit(parts)
-  return asFile(new Blob([zipSync(parts)]))
-}
-
-const officeDocument = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument'
 const manyKinds = Array.from({ length: 1_001 }, (_, index) => `<e${index}/>`).join('')
 const longTagLength = 2_000_000
 const longNamespace = `<w:p xmlns:x="urn:${'a'.repeat(1_000)}"/>`
@@ -83,40 +71,5 @@ describe('the scan of a document before the reader gets it', () => {
     await expect(
       docxToText(asFile(new Blob([zipSync({ 'word/document.xml': strToU8('<!DOCTYPE w:document><w:document/>') })]))),
     ).rejects.toThrow('This document has a document type declaration, which it cannot have.')
-  })
-})
-
-describe('the reader in the browser build, given what the scan lets through', () => {
-  let docx: typeof DocxToText
-
-  beforeAll(async () => {
-    // Under Bun mammoth resolves to its Node build, which cannot read an ArrayBuffer.
-    docx = await bundleForBrowser<typeof DocxToText>(join(import.meta.dir, 'docx-to-text.ts'))
-  })
-
-  test('finds the main document by the relationship the reader uses, not one left in a comment before it', async () => {
-    const oldRelationship = `<Relationship Id="old" Type="${officeDocument}" Target="word/old.xml"/>`
-    const file = await editedSample((parts) => {
-      parts['word/old.xml'] = strToU8('<w:document><w:body/></w:document>')
-      parts['_rels/.rels'] = strToU8(
-        strFromU8(parts['_rels/.rels']).replace('<Relationship ', `<!-- ${oldRelationship} --><Relationship `),
-      )
-    })
-
-    const { text } = await docx.docxToText(file)
-
-    expect(text).toStartWith(sampleDocxText.title)
-  })
-
-  test('reads no tag inside a comment, CDATA section or processing instruction', async () => {
-    const hidden = (open: string, close: string) => `${open}${longNamespace}${close}`
-    const body = [hidden('<!--', '-->'), hidden('<![CDATA[', ']]>'), hidden('<?x ', '?>')].join('')
-
-    const file = await editedSample((parts) => {
-      const xml = strFromU8(parts['word/document.xml'])
-      parts['word/document.xml'] = strToU8(xml.replace(/<w:body>[\s\S]*<\/w:body>/, `<w:body>${body}</w:body>`))
-    })
-
-    await expect(docx.docxToText(file)).resolves.toEqual({ text: '' })
   })
 })

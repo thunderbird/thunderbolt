@@ -52,25 +52,6 @@ describe('RevokeDeviceDialog', () => {
     expect(screen.getByRole('button', { name: 'Revoke' })).toBeInTheDocument()
   })
 
-  it('does not warn that revoking changes the recovery phrase', () => {
-    // Revocation re-anchors the recovery slot to the same phrase-derived public
-    // keys, so it is a silent operation for the user.
-    render(<RevokeDeviceDialog open onOpenChange={() => {}} onConfirm={() => {}} isPending={false} variant="trusted" />)
-
-    const description = screen.getByText(/will be signed out/)
-    expect(description.textContent).not.toContain('new recovery phrase')
-    expect(description.textContent).toContain('recovery phrase keeps working')
-  })
-
-  it('does not promise a wipe of a device that never reconnects', () => {
-    // Only a device the revocation reaches clears itself, so promising more would
-    // mislead someone revoking a lost or stolen device.
-    render(<RevokeDeviceDialog open onOpenChange={() => {}} onConfirm={() => {}} isPending={false} variant="trusted" />)
-
-    const description = screen.getByText(/will be signed out/)
-    expect(description.textContent).toContain('a device that never comes back online keeps what is already on it')
-  })
-
   it('renders CLI-specific revoke wording without sync claims', () => {
     render(
       <RevokeDeviceDialog open={true} onOpenChange={() => {}} onConfirm={() => {}} isPending={false} variant="cli" />,

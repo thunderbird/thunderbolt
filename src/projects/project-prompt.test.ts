@@ -46,11 +46,6 @@ describe('advertising the cross-chat search tool', () => {
     expect(section).toContain('search_project_chats')
   })
 
-  it('warns that the search is lexical, so a miss is retried with synonyms', () => {
-    const section = buildProjectPromptSection({ name: 'P', instructions: null }, { hasSearchableChats: true })
-    expect(section).toContain('keyword search')
-  })
-
   it('renders a section for a project with only searchable chats', () => {
     // Instructions are empty, but there is still something to say.
     const section = buildProjectPromptSection({ name: 'P', instructions: null }, { hasSearchableChats: true })

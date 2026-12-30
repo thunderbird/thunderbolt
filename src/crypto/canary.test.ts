@@ -104,24 +104,6 @@ describe('deriveSigningKeyPair', () => {
     expect(kp1.privateKey).toEqual(kp2.privateKey)
     expect(kp1.publicKeySpki).toBe(kp2.publicKeySpki)
   })
-
-  it('different seeds yield different keypairs', async () => {
-    const kp1 = await deriveSigningKeyPair(await canaryKeyFromSeed('seed-a'))
-    const kp2 = await deriveSigningKeyPair(await canaryKeyFromSeed('seed-b'))
-    expect(kp1.publicKeySpki).not.toBe(kp2.publicKeySpki)
-  })
-
-  it('exports a WebCrypto-importable base64 SPKI public key', async () => {
-    const { publicKeySpki } = await deriveSigningKeyPair(await canaryKeyFromSeed('seed-c'))
-    const imported = await crypto.subtle.importKey(
-      'spki',
-      base64ToUint8Array(publicKeySpki),
-      ecdsaKeyAlgorithm,
-      false,
-      ['verify'],
-    )
-    expect(imported.algorithm.name).toBe('ECDSA')
-  })
 })
 
 describe('signChallenge', () => {

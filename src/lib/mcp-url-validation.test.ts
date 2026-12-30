@@ -58,7 +58,6 @@ describe('validateMcpServerUrl', () => {
     expect(validateMcpServerUrl('http://[fe80::1]').ok).toBe(false)
     expect(validateMcpServerUrl('http://[fe00::1]').ok).toBe(false)
     expect(validateMcpServerUrl('http://[fc00::1]').ok).toBe(true)
-    expect(validateMcpServerUrl('http://[fd00::1]').ok).toBe(true)
   })
 
   it('rejects non-http(s) schemes (ws://, file://)', () => {

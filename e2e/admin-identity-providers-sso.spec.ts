@@ -44,6 +44,8 @@ test('an admin adds an OIDC connection, people sign in through it, and a new sec
   viewport,
   adminApi,
 }) => {
+  // Each of the three sign-ins starts in a fresh browser context.
+  test.slow()
   const name = uniqueName('Keycloak')
   const providerId = `e2e-${crypto.randomUUID().slice(0, 8)}`
 
@@ -75,7 +77,7 @@ test('an admin adds an OIDC connection, people sign in through it, and a new sec
   await expect(first.page).toHaveURL(/\/chats\//)
   await first.close()
 
-  // The admin replaces the secret in the edit form; the same person signs in again, with no relink.
+  // The same person can sign in after the secret changes without linking the account again.
   await openConnection(page, adminApi, connectionId)
   await choosePanelAction(page, 'Edit')
   await page.getByLabel('New client secret').fill(`${adminSpareIdpSecretPrefix}second`)
@@ -87,7 +89,7 @@ test('an admin adds an OIDC connection, people sign in through it, and a new sec
   await second.close()
   expect(await membersWithEmail(adminApi, identity.email)).toHaveLength(1)
 
-  // Control: a secret the IdP refuses breaks sign-in, so the saved secret is the one in use.
+  // A rejected secret proves the next sign-in uses the saved value.
   await adminApi.request('PATCH', `admin/connections/${connectionId}`, { oidc: { clientSecret: 'e2e-wrong' } })
   const refused = await signInThroughConnection(browser, viewport, name, identity)
   await expect(refused.page).toHaveURL(/\/sso-error/)
@@ -102,7 +104,7 @@ test('an admin adds an OIDC connection, people sign in through it, and a new sec
   await expect(page.getByLabel('New client secret')).toBeEditable()
 })
 
-test('an admin retires an SSO connection after confirming', async ({ page, adminApi }) => {
+test('an admin retires an SSO connection after confirming', { tag: '@narrow' }, async ({ page, adminApi }) => {
   const connection = await adminApi.seedOidcConnection()
   seeded.push(connection.id)
 

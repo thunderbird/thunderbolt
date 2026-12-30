@@ -109,15 +109,13 @@ export const useUnitDefaults = () => {
       currency: defaults.currency,
     }
 
-    // `updateSettings` takes the whole record and wraps it in one transaction.
-    // Writing them one at a time would both fail (SQLite rejects a `begin`
-    // inside an open transaction, so `Promise.all` loses all but the first) and
-    // risk leaving half a region's conventions behind.
-    void updateSettings(
+    // Write all defaults in one transaction. SQLite rejects overlapping transactions on the same connection.
+    // Signing out with "Delete data" can clear the settings and close the database before this write finishes.
+    updateSettings(
       db,
       Object.fromEntries(units.filter(([, setting]) => isUnseeded(setting)).map(([key]) => [key, valueFor[key]])),
       { recomputeHash: true },
-    )
+    ).catch((error) => console.error('Failed to seed the unit settings', error))
   })
 
   useEffect(() => {

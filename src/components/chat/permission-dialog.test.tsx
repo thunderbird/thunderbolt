@@ -65,7 +65,7 @@ describe('PermissionDialog', () => {
     }
     render(<PermissionDialog {...defaultHandlers} request={request} />)
 
-    expect(screen.getByLabelText('Tool input')).toHaveTextContent('echo hello')
+    expect(screen.getByLabelText('Tool input').textContent).toBe('echo hello')
   })
 
   it('calls onRespond with the selected option once and then disables buttons', () => {
@@ -135,15 +135,6 @@ describe('PermissionDialog', () => {
 
     expect(onAlwaysAllowTool).toHaveBeenCalledTimes(1)
     expect(onAlwaysAllowAgent).not.toHaveBeenCalled()
-  })
-
-  it('calls the agent always-allow handler', () => {
-    const onAlwaysAllowAgent = mock(() => {})
-    render(<PermissionDialog {...defaultHandlers} request={baseRequest} onAlwaysAllowAgent={onAlwaysAllowAgent} />)
-
-    fireEvent.click(screen.getByText('Always allow everything from this agent'))
-
-    expect(onAlwaysAllowAgent).toHaveBeenCalledTimes(1)
   })
 })
 

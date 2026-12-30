@@ -20,7 +20,14 @@ export type ItemAction = {
 /** The item's actions as a panel's ⋯ menu, or nothing when it has none. */
 export const ItemActionsMenu = ({ actions }: { actions: ItemAction[] }) =>
   actions.length === 0 ? null : (
-    <DetailActionsMenu>
+    <DetailActionsMenu
+      onCloseAutoFocus={(event) => {
+        // A confirmation can take focus before the menu finishes closing.
+        if (document.activeElement?.closest('[role="alertdialog"]')) {
+          event.preventDefault()
+        }
+      }}
+    >
       {/* Plain items, as Skills' Edit and Delete: the confirm that follows carries the warning. */}
       {actions.map(({ id, label, icon: Icon, onSelect, disabled }) => (
         <DropdownMenuItem key={id} disabled={disabled} onClick={onSelect} className="cursor-pointer">

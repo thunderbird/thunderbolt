@@ -143,19 +143,6 @@ describe('OnboardingAuthStep', () => {
       expect(connectButton).toBeInTheDocument()
     })
 
-    it('should handle loading state during connection', async () => {
-      renderComponent()
-
-      const connectButton = screen.getByRole('button', { name: /Connect Google/i })
-      fireEvent.click(connectButton)
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(connectButton).toBeInTheDocument()
-    })
-
     it('should not call connect when button is disabled', () => {
       renderComponent({ isProcessing: true })
 
@@ -167,25 +154,11 @@ describe('OnboardingAuthStep', () => {
   })
 
   describe('Loading states', () => {
-    it('should show loading state when isProcessing is true', () => {
-      renderComponent({ isProcessing: true })
-
-      const connectButton = screen.getByRole('button', { name: /Connecting/i })
-      expect(connectButton).toBeInTheDocument()
-    })
-
     it('should show connecting state when OAuth callback is in location state', () => {
       renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
 
       const connectButton = screen.getByRole('button', { name: /Connecting/i })
       expect(connectButton).toBeInTheDocument()
-    })
-
-    it('should enable buttons when not processing', () => {
-      renderComponent({ isProcessing: false })
-
-      const connectButton = screen.getByRole('button', { name: /Connect Google/i })
-      expect(connectButton).not.toBeDisabled()
     })
 
     it('should show different UI when already connected', () => {
@@ -197,16 +170,6 @@ describe('OnboardingAuthStep', () => {
   })
 
   describe('State management', () => {
-    it('should update provider connection state on successful OAuth', async () => {
-      mockProcessCallback.mockResolvedValue(undefined)
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
     it('should handle OAuth callback processing', async () => {
       mockProcessCallback.mockResolvedValue(undefined)
 
@@ -218,13 +181,20 @@ describe('OnboardingAuthStep', () => {
     })
 
     it('should call onConnectionChange when OAuth callback succeeds', async () => {
-      mockProcessCallback.mockResolvedValue(undefined)
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
+      const useOAuthConnectHook = ({ onSuccess }: { onSuccess?: () => void } = {}) => ({
+        connect: mockConnect,
+        processCallback: async () => onSuccess?.(),
+        isConnecting: false,
+        error: null,
+        clearError: mockClearError,
       })
+
+      renderComponent({ useOAuthConnectHook }, { oauth: { code: 'test_code', state: 'test_state' } })
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+
+      expect(mockOnConnectionChange).toHaveBeenCalledWith(true)
     })
 
     it('should handle OAuth callback processing failure', async () => {
@@ -270,10 +240,6 @@ describe('OnboardingAuthStep', () => {
   })
 
   describe('Edge cases', () => {
-    it('should handle OAuth callback with missing state', () => {
-      expect(() => renderComponent()).not.toThrow()
-    })
-
     it('should handle OAuth callback with error state', async () => {
       const { getLastLocation } = renderComponent({}, { oauth: { error: 'access_denied' } })
 
@@ -311,14 +277,6 @@ describe('OnboardingAuthStep', () => {
       })
     })
 
-    it('should handle OAuth callback with malformed state object', () => {
-      expect(() => renderComponent({}, { oauth: { invalidField: 'value' } })).not.toThrow()
-    })
-
-    it('should handle OAuth callback with null oauth object', () => {
-      expect(() => renderComponent({}, { oauth: null })).not.toThrow()
-    })
-
     it('should handle OAuth callback with undefined oauth object', () => {
       expect(() => renderComponent({}, { oauth: undefined })).not.toThrow()
     })
@@ -353,46 +311,8 @@ describe('OnboardingAuthStep', () => {
       })
     })
 
-    it('should handle OAuth callback processing timeout', async () => {
-      mockProcessCallback.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 10000)))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      expect(() => renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })).not.toThrow()
-    })
-
-    it('should handle OAuth callback with network error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Network error'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth callback with authentication error', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'invalid_client' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
     it('should handle OAuth callback with server error', async () => {
       const { getLastLocation } = renderComponent({}, { oauth: { error: 'server_error' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with temporary error', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'temporarily_unavailable' } })
 
       await act(async () => {
         await getClock().runAllAsync()
@@ -425,89 +345,6 @@ describe('OnboardingAuthStep', () => {
       expect(mockProcessCallback).toHaveBeenCalled()
     })
 
-    it('should validate OAuth state parameter matches expected format', async () => {
-      mockProcessCallback.mockResolvedValue(undefined)
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalledWith({
-          code: 'test_code',
-          state: 'test_state',
-        })
-      })
-    })
-
-    it('should handle OAuth callback with expired state', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'expired_state' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with invalid grant', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'invalid_grant' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with unsupported response type', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'unsupported_response_type' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with invalid scope', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'invalid_scope' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with invalid request', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'invalid_request' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with unknown error', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: 'unknown_error' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with empty error', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: '' } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-
     it('should handle OAuth callback with null error', async () => {
       const { getLastLocation } = renderComponent({}, { oauth: { error: null } })
 
@@ -516,119 +353,6 @@ describe('OnboardingAuthStep', () => {
       })
 
       expect(getLastLocation()?.state).toBeNull()
-    })
-
-    it('should handle OAuth callback with undefined error', async () => {
-      const { getLastLocation } = renderComponent({}, { oauth: { error: undefined } })
-
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(getLastLocation()?.state).toBeNull()
-    })
-  })
-
-  describe('Error Handling and Recovery', () => {
-    it('should handle OAuth processing failure without crashing', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Processing failed'))
-
-      expect(() => renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })).not.toThrow()
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing timeout gracefully', async () => {
-      mockProcessCallback.mockImplementation(
-        () => new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 100)),
-      )
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with network interruption', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Network error'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with server error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Server error'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with authentication error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Authentication failed'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with authorization error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Authorization failed'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with rate limiting error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Rate limit exceeded'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with quota exceeded error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Quota exceeded'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle OAuth processing with service unavailable error', async () => {
-      mockProcessCallback.mockRejectedValue(new Error('Service unavailable'))
-
-      renderComponent({}, { oauth: { code: 'test_code', state: 'test_state' } })
-
-      await waitFor(() => {
-        expect(mockProcessCallback).toHaveBeenCalled()
-      })
-    })
-  })
-
-  describe('Accessibility', () => {
-    it('should have proper heading structure', () => {
-      renderComponent()
-
-      const heading = screen.getByRole('heading', { name: /Connect Google/i })
-      expect(heading).toBeInTheDocument()
     })
   })
 })

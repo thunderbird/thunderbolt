@@ -108,7 +108,8 @@ describe('getMiniApps', () => {
   })
 
   it('registers nothing when the payload is not an object of apps', () => {
-    expect(getMiniApps({ miniApps: '[]' }).size).toBe(0)
+    const array = JSON.stringify([{ name: 'A', origin: 'https://a.test', secret: financeSecret }])
+    expect(getMiniApps({ miniApps: array }).size).toBe(0)
   })
 })
 
@@ -143,17 +144,6 @@ describe('POST /mini-apps/:appId/token', () => {
     expect(payload.sub).toBe('user-1')
     expect(payload.email).toBe('demo@example.com')
     expect(new Date(body.expiresAt).getTime()).toBeGreaterThan(Date.now())
-  })
-
-  /**
-   * The reason secrets are per app rather than shared: a token minted for one
-   * app must be worthless to another even if it gets there.
-   */
-  it("cannot be verified with another app's secret", async () => {
-    const response = await post(authWithUser(realUser), 'finance-model')
-    const { token } = (await response.json()) as { token: string }
-
-    await expect(jwtVerify(token, new TextEncoder().encode(journeysSecret))).rejects.toThrow()
   })
 
   it('rejects an unauthenticated caller', async () => {

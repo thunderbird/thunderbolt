@@ -63,11 +63,8 @@ const acceptedSession = { user: { id: 'user-1', isNew: false }, session: { id: '
 
 type FetchResult = { data?: unknown; error?: unknown; headers?: Record<string, string> }
 
-/** Minimal AuthClient stand-in: records $fetch calls and returns queued results. */
-const makeAuthClient = (
-  results: Array<FetchResult | Promise<FetchResult>>,
-  session: FetchResult = { data: { user: { id: 'user-1' } } },
-) => {
+/** Record requests and return the queued responses in order. */
+const makeAuthClient = (results: Array<FetchResult | Promise<FetchResult>>) => {
   const calls: FetchCall[] = []
   let i = 0
   return {
@@ -78,7 +75,7 @@ const makeAuthClient = (
       options.onResponse?.({ response: new Response(null, { headers }) })
       return result
     }),
-    getSession: mock(async () => session),
+    getSession: mock(async () => ({ data: { user: { id: 'user-1' } } })),
     $store: { atoms: { session: { get: () => ({ isPending: true }), set: mock(() => {}) } } },
   } as unknown as AuthClient & { calls: FetchCall[] }
 }
@@ -361,15 +358,6 @@ describe('signInWithPasskey — accepted session', () => {
       expect(paths).toHaveLength(2)
     },
   )
-
-  it('does not need a second session response after verification succeeds', async () => {
-    const authClient = makeAuthClient([{ data: { challenge: 'abc' } }, { data: acceptedSession }], {
-      data: null,
-      error: { message: 'offline' },
-    })
-    await expect(signInWithPasskey(authClient)).resolves.toEqual({ userId: 'user-1' })
-    expect(authClient.getSession).not.toHaveBeenCalled()
-  })
 
   it('never lets a server-chosen PRF request reach the authenticator or a PRF output reach the server', async () => {
     startAuthentication.mockImplementationOnce(async () => ({

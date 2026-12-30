@@ -48,12 +48,6 @@ describe('SettingsLayout', () => {
     useConfigStore.setState({ config: {}, configLoaded: false })
   })
 
-  it('renders the settings pages by default', () => {
-    renderAt('/settings/models')
-
-    expect(screen.getByText('Models page')).toBeInTheDocument()
-  })
-
   it('wraps the settings page in the quick-create layout', () => {
     renderAt('/settings/models')
 

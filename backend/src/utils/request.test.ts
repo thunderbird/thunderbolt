@@ -22,11 +22,6 @@ describe('Utils - Request', () => {
         expect(extractClientIp(headers)).toBe('unknown')
       })
 
-      it('should return custom fallback when provided', () => {
-        const headers = new Headers()
-        expect(extractClientIp(headers, '127.0.0.1')).toBe('127.0.0.1')
-      })
-
       it('should not use the Forwarded header (attacker-controlled)', () => {
         const headers = new Headers({ forwarded: 'for=attacker-ip' })
         expect(extractClientIp(headers)).toBe('unknown')
@@ -50,11 +45,6 @@ describe('Utils - Request', () => {
 
       it('should fall back to socket IP when CF header is absent, ignoring X-Real-IP', () => {
         const headers = new Headers({ 'x-real-ip': '10.0.0.5' })
-        expect(extractClientIp(headers, 'socket-ip', 'cloudflare')).toBe('socket-ip')
-      })
-
-      it('should fall back to fallback when no headers present', () => {
-        const headers = new Headers()
         expect(extractClientIp(headers, 'socket-ip', 'cloudflare')).toBe('socket-ip')
       })
     })

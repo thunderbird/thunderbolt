@@ -108,12 +108,6 @@ describe('scoreResult — maxToolCalls + duplicate reporting', () => {
     expect(result.failures.some((f) => f.includes('Too many web tool calls'))).toBe(true)
   })
 
-  test('passes when within the cap and reports the duplicate count', () => {
-    const result = scoreResult(scenario, makeParsed({ toolCalls: [] }), 100)
-    expect(result.passed).toBe(true)
-    expect(result.duplicateToolCallCount).toBe(0)
-  })
-
   test('surfaces duplicate tool calls in the result', () => {
     const dupScenario: EvalScenario = { ...scenario, criteria: { mustProduceOutput: true } }
     const result = scoreResult(

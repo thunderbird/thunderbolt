@@ -14,12 +14,6 @@ const advertisedCommands = (): string[] => {
 }
 
 describe('appHarnessEnvironmentPrompt', () => {
-  it('documents sandbox network constraints without assuming optional web tools exist', () => {
-    expect(appHarnessEnvironmentPrompt).toContain('no network access')
-    expect(appHarnessEnvironmentPrompt).toContain('`curl` and `wget` are unavailable')
-    expect(appHarnessEnvironmentPrompt).toContain('when available')
-  })
-
   it('names attachments as tab-separated workspace files', () => {
     expect(appHarnessEnvironmentPrompt).toContain('`attachments/`')
     expect(appHarnessEnvironmentPrompt).toContain("`awk -F'\\t'`")

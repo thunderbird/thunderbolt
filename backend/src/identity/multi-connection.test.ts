@@ -55,7 +55,6 @@ const databases = [
 
 describe.each(databases)('several connections in one org on $name', ({ name, skip, open }) => {
   if (skip) {
-    it.skip('needs TEST_POSTGRES_URL', () => {})
     return
   }
   let db: typeof DbType

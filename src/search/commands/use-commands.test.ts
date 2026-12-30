@@ -179,11 +179,6 @@ describe('buildCommands — action wiring', () => {
     expect(byId(buildCommands(makeDeps({ showDownloadApp: false })), 'download-app')).toBeUndefined()
     expect(byId(buildCommands(makeDeps({ showDownloadApp: true })), 'download-app')).toBeDefined()
   })
-
-  it('shows a platform-aware toggle-sidebar shortcut hint', () => {
-    expect(byId(buildCommands(makeDeps({ isMac: true })), 'toggle-sidebar')?.shortcut).toBe('⌘B')
-    expect(byId(buildCommands(makeDeps({ isMac: false })), 'toggle-sidebar')?.shortcut).toBe('Ctrl+B')
-  })
 })
 
 describe('buildCommands, personal models', () => {

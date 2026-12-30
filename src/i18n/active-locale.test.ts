@@ -131,12 +131,6 @@ describe('readInitialLocale', () => {
     expect(readInitialLocale()).toBe('ja')
   })
 
-  test('mirror outranks browser languages, as the synced setting it copies does', () => {
-    localStorage.setItem(storageKey, 'ja')
-    // happy-dom reports `en-US`; the mirror must still win.
-    expect(readInitialLocale()).not.toBe('en')
-  })
-
   test('negotiates from the browser when no mirror exists', () => {
     expect(readInitialLocale()).toBe('en')
   })

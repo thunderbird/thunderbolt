@@ -207,15 +207,6 @@ describe('performLogout', () => {
     expect(statuses.map(({ status }) => status)).toEqual(['waiting'])
   })
 
-  it('retains every byte when an unexpected success response is malformed', async () => {
-    const { deps, events, stored } = createDeps(async () => new Response('not-json', { status: 200 }))
-
-    await expect(performLogout(deps)).rejects.toBeInstanceOf(Error)
-
-    expect(events).toEqual(['remote'])
-    expect(stored).toEqual([])
-  })
-
   it('does not persist or present success after an aborted logout request', async () => {
     const controller = new AbortController()
     const { deps, events, statuses } = createDeps(
@@ -266,7 +257,6 @@ describe('performLogout', () => {
 
   it.each([
     ['network failure', async () => Promise.reject(new Error('offline'))],
-    ['aborted request', async () => Promise.reject(new DOMException('aborted', 'AbortError'))],
     ['server failure', async () => Response.json({ error: 'Unavailable' }, { status: 503 })],
     ['unexpected success', async () => Response.json({ ok: true }, { status: 200 })],
   ] as const)('retains every byte after %s without retrying', async (_name, response) => {

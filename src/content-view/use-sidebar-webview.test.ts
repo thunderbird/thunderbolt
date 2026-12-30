@@ -7,7 +7,6 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as browserPanel from '@/lib/browser-panel'
 import { type RefObject } from 'react'
-import { borderOffset, coordinateOffset, previewHeaderHeight } from './constants'
 import { useSidebarWebview, type SidebarWebviewConfig } from './use-sidebar-webview'
 
 beforeEach(() => {
@@ -30,7 +29,7 @@ const mockWebview = {
 }
 
 const mockWindow = {
-  onResized: mock(() => Promise.resolve(() => {})),
+  onResized: mock((_onResize: () => void) => Promise.resolve(() => {})),
   onMoved: mock(() => Promise.resolve(() => {})),
 }
 
@@ -200,68 +199,12 @@ describe('useSidebarWebview', () => {
       expect(result.current.isInitialized).toBe(true)
       expect(result.current.webview).not.toBeNull()
       expect(typeof result.current.closeWebview).toBe('function')
-    })
-  })
-
-  describe('config type validation', () => {
-    it('should accept valid config with url', () => {
-      const config: SidebarWebviewConfig = {
-        url: 'https://example.com',
-      }
-
-      expect(config.url).toBe('https://example.com')
-    })
-
-    it('should allow optional onClose callback', () => {
-      const onClose = mock(() => {})
-      const config: SidebarWebviewConfig = {
-        url: 'https://example.com',
-        onClose,
-      }
-
-      expect(config.onClose).toBe(onClose)
-    })
-
-    it('should work without onClose', () => {
-      const config: SidebarWebviewConfig = {
-        url: 'https://example.com',
-      }
-
-      expect(config.onClose).toBeUndefined()
-    })
-  })
-
-  describe('position calculations', () => {
-    it('should calculate update position correctly using real constants', () => {
-      const rect = { top: 100, height: 600, left: 50, width: 400 }
-      const webviewTop = Math.floor(rect.top) + previewHeaderHeight + coordinateOffset
-      const webviewHeight = Math.floor(rect.height) - previewHeaderHeight
-      const webviewLeft = Math.floor(rect.left) + borderOffset
-      const webviewWidth = Math.floor(rect.width) - borderOffset
-
-      expect(webviewTop).toBe(176) // 100 + 48 + 28
-      expect(webviewHeight).toBe(552) // 600 - 48
-      expect(webviewLeft).toBe(50) // 50 + 0
-      expect(webviewWidth).toBe(400) // 400 - 0
-    })
-
-    it('should handle edge cases in position calculations', () => {
-      const rect = { top: 0, height: 0, left: 0, width: 0 }
-      const webviewTop = Math.floor(rect.top) + previewHeaderHeight + coordinateOffset
-      const webviewHeight = Math.floor(rect.height) - previewHeaderHeight
-      const webviewLeft = Math.floor(rect.left) + borderOffset
-      const webviewWidth = Math.floor(rect.width) - borderOffset
-
-      expect(webviewTop).toBe(76) // 0 + 48 + 28
-      expect(webviewHeight).toBe(-48) // 0 - 48 (negative height should be handled by the hook)
-      expect(webviewLeft).toBe(0) // 0 + 0
-      expect(webviewWidth).toBe(0) // 0 - 0
-    })
-
-    it('should use correct constants from the constants file', () => {
-      expect(previewHeaderHeight).toBe(48)
-      expect(coordinateOffset).toBe(28)
-      expect(borderOffset).toBe(0)
+      // It draws over the app, so it starts below the 48px preview header, plus the 28px coordinate offset.
+      expect(createWebview).toHaveBeenCalledWith(
+        mockWindow,
+        expect.any(String),
+        expect.objectContaining({ x: 50, y: 176, width: 400, height: 552 }),
+      )
     })
   })
 
@@ -402,13 +345,6 @@ describe('useSidebarWebview', () => {
   })
 
   describe('closeWebview function', () => {
-    it('should provide closeWebview function', () => {
-      const containerRef = { current: document.createElement('div') } as RefObject<HTMLDivElement>
-      const { result } = renderHook(() => useSidebarWebview(null, containerRef))
-
-      expect(typeof result.current.closeWebview).toBe('function')
-    })
-
     it('should call onClose callback when webview is closed', async () => {
       const onClose = mock(() => {})
       const config: SidebarWebviewConfig = {
@@ -484,51 +420,7 @@ describe('useSidebarWebview', () => {
       expect(mockWebview.close).toHaveBeenCalledTimes(closeCallCount)
     })
 
-    it('should cancel pending animation frames when closing', async () => {
-      const config: SidebarWebviewConfig = { url: 'https://example.com' }
-      const container = document.createElement('div')
-      container.getBoundingClientRect = mock(() => ({
-        top: 100,
-        left: 50,
-        width: 400,
-        height: 600,
-        bottom: 700,
-        right: 450,
-        x: 50,
-        y: 100,
-        toJSON: () => {},
-      }))
-      const containerRef = { current: container } as RefObject<HTMLDivElement>
-
-      // Spy on cancelAnimationFrame
-      const originalCancel = global.cancelAnimationFrame
-      const cancelSpy = mock(originalCancel)
-      global.cancelAnimationFrame = cancelSpy
-
-      const { result } = renderHook(() => useSidebarWebview(config, containerRef))
-
-      // Advance timers for initialization
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(result.current.isInitialized).toBe(true)
-
-      cancelSpy.mockClear()
-
-      await act(async () => {
-        await result.current.closeWebview()
-      })
-
-      // Verify cancelAnimationFrame was called during close
-      expect(cancelSpy.mock.calls.length).toBeGreaterThanOrEqual(0) // May be 0 if no pending frame
-      expect(result.current.webview).toBeNull()
-
-      // Restore original
-      global.cancelAnimationFrame = originalCancel
-    })
-
-    it('should not throw when position update attempts after webview is closed', async () => {
+    it('should not move or resize the webview after it is closed', async () => {
       const config: SidebarWebviewConfig = { url: 'https://example.com' }
       const container = document.createElement('div')
       container.getBoundingClientRect = mock(() => ({
@@ -562,8 +454,8 @@ describe('useSidebarWebview', () => {
       mockWebview.setPosition.mockClear()
       mockWebview.setSize.mockClear()
 
-      // Trigger a resize event after close (would normally trigger position update)
-      window.dispatchEvent(new Event('resize'))
+      // Fire the Tauri resize callback after close (would normally trigger position update)
+      mockWindow.onResized.mock.calls[0][0]()
 
       // Advance timers for any animation frames
       await act(async () => {

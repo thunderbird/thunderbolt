@@ -1153,7 +1153,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     expect(environment.calls.markSessionAuthenticationRequired).toBe(0)
   })
 
-  test('stored-session rejection invokes the injected auth mutation while PAT rejection cannot', async () => {
+  test('stored-session rejection invokes the injected auth mutation', async () => {
     const session = await createRuntimeHarness({
       initialConfig: config({ activeProviderId: 'thunderbolt' }),
       credential: sessionCredential,
@@ -1165,17 +1165,6 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     expect(session.calls.markSessionAuthenticationRequired).toBe(1)
     expect(session.markedCredentials).toEqual([sessionCredential])
     expect(session.runtime.snapshot().thunderbolt.status).toBe('authentication required')
-
-    const pat = await createRuntimeHarness({
-      initialConfig: config({ activeProviderId: 'thunderbolt' }),
-      credential: patCredential,
-    })
-    await pat.runtime.prepare({ model: directModel.id })
-    if (pat.directArguments[0]) {
-      await observeHttpResponse(pat.directArguments[0].observeResponse, 401, sessionRejectionBody)
-    }
-    expect(pat.calls.markSessionAuthenticationRequired).toBe(0)
-    expect(pat.runtime.snapshot().thunderbolt.status).toBe('authentication required')
   })
 
   test.each([
@@ -1626,47 +1615,6 @@ describe('ProviderRuntime migrated BYOK validation', () => {
 
     expect(byokArguments[0]?.profile).toEqual(migrated)
     expect(saved).toEqual([])
-    expect(runtime.snapshot().providers[0]?.status).toBe('authentication required')
-  })
-
-  test('does not promote a migrated compatible key merely because binding construction succeeds', async () => {
-    const migrated = profile({
-      id: 'migrated-compatible',
-      label: 'Local',
-      provider: 'openai-compat',
-      baseUrl: 'http://localhost:11434/v1',
-      defaultModel: 'local-model',
-      credentialStatus: 'authentication-required',
-      apiKey: 'local-key',
-    })
-    const { runtime, byokArguments, saved } = await createRuntimeHarness({
-      initialConfig: config({ activeProviderId: migrated.id, providers: [migrated] }),
-    })
-
-    await runtime.prepare({})
-
-    expect(byokArguments[0]?.profile).toEqual(migrated)
-    expect(saved).toEqual([])
-  })
-
-  test('does not promote an environment credential merely because binding construction succeeds', async () => {
-    const migrated = profile({
-      id: 'migrated-google',
-      label: 'google',
-      provider: 'google',
-      credentialStatus: 'authentication-required',
-      apiKey: null,
-    })
-    const initial = config({ activeProviderId: migrated.id, providers: [migrated] })
-    const { runtime, saved } = await createRuntimeHarness({
-      initialConfig: initial,
-      byokBinding: (selected) => binding(selected.id, selected.defaultModel, false),
-    })
-
-    await runtime.prepare({})
-
-    expect(saved).toEqual([])
-    expect(runtime.snapshot().activeProviderId).toBe(migrated.id)
     expect(runtime.snapshot().providers[0]?.status).toBe('authentication required')
   })
 

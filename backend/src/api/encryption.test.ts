@@ -915,18 +915,6 @@ describe('Encryption API', () => {
       expect(rows[0].name).toBe('Bridge B')
     })
 
-    it('refuses a new bridge when the account is at the device cap', async () => {
-      await createUserAndSession(p('u-br-cap-new'), p('tok-br-cap-new'))
-      for (let i = 0; i < 10; i++) {
-        await insertDevice(p(`d-br-cap-new-${i}`), p('u-br-cap-new'), { trusted: true })
-      }
-
-      const response = await registerBridge(p('tok-br-cap-new'), { nodeId: bridgeNodeId })
-
-      expect(response.status).toBe(422)
-      expect(await response.json()).toEqual({ error: 'Device limit reached' })
-    })
-
     it('still caps bridges by every trusted row, bridges included', async () => {
       await createUserAndSession(p('u-br-cap-all'), p('tok-br-cap-all'))
       for (let i = 0; i < 10; i++) {

@@ -334,7 +334,7 @@ describe('POST /chat/v1/messages', () => {
         }
         return Response.json(
           { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } },
-          { status: 429, headers: { 'retry-after-ms': '0' } },
+          { status: 429, headers: { 'retry-after-ms': '1' } },
         )
       },
       { preconnect: globalThis.fetch.preconnect },

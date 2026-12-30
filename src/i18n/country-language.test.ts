@@ -32,8 +32,4 @@ describe('localeForRegion', () => {
     expect(localeForRegion('IT')).toBeNull()
     expect(localeForRegion('PL')).toBeNull()
   })
-
-  test('returns null when the provider gave no region', () => {
-    expect(localeForRegion('')).toBeNull()
-  })
 })

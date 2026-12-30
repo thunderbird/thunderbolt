@@ -2,20 +2,22 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterAll, describe, expect, it } from 'bun:test'
+import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test'
 import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 // Not the browser build: `xlsx-to-text.test.ts` mocks that module for the whole run.
 import readXlsxFile from 'read-excel-file/node'
 import { xlsmMime, xlsxMime } from '@/files/transformers'
 import type { StoredFile } from '@/lib/file-blob-storage'
+import { memoize } from '@/lib/memoize'
 import { officeSkillNames, type SandboxLimits, sandboxLimits } from './constants'
 import { createOfficeScriptTool, type OfficeScriptOutput } from './office-script-tool'
-import { runSandboxedScript, type SandboxJob, type SandboxResult, type SandboxRuntime } from './sandbox'
-import { loadTestSandboxRuntime } from './sandbox-test-runtime'
+import { runSandboxedScript, type SandboxRuntime } from './sandbox'
+import { createNoDisposeWorker, loadTestSandboxRuntime, type TestRunner } from './sandbox-test-runtime'
 import { loadSpreadsheetEngines } from './spreadsheet-engines'
 
-type Runner = (job: SandboxJob, limits: SandboxLimits) => Promise<SandboxResult>
+// Starting a fresh sandbox and loading its libraries can exceed Bun's five-second limit.
+setDefaultTimeout(60_000)
 
 const runtime = await loadTestSandboxRuntime()
 
@@ -28,27 +30,10 @@ const countingRuntime: SandboxRuntime = {
   },
 }
 
-const inProcess: Runner = (job, limits) => runSandboxedScript(countingRuntime, job, limits)
+const inProcess: TestRunner = (job, limits) => runSandboxedScript(countingRuntime, job, limits)
 
-// The same runs in a Bun Worker without `Symbol.dispose`, standing in for system WebKit, one at a time.
-const worker = new Worker(new URL('./no-symbol-dispose.test-worker.ts', import.meta.url))
-const workerReady = new Promise<void>((resolve) => {
-  worker.onmessage = () => resolve()
-})
-let queue: Promise<unknown> = workerReady
-const withoutSymbolDispose: Runner = (job, limits) => {
-  const run = queue.then(
-    () =>
-      new Promise<SandboxResult>((resolve) => {
-        worker.onmessage = ({ data }: MessageEvent<SandboxResult>) => resolve(data)
-        worker.postMessage({ job, limits })
-      }),
-  )
-  queue = run
-  return run
-}
-
-afterAll(() => worker.terminate())
+const { run: withoutSymbolDispose, terminate } = createNoDisposeWorker()
+afterAll(terminate)
 
 const attachmentStore = new Map<string, StoredFile>()
 
@@ -70,6 +55,14 @@ const storeAttachment = (filename: string, bytes: Uint8Array<ArrayBuffer>): Stor
 
 const packageFile = async (specifier: string) =>
   new Uint8Array(await Bun.file(Bun.resolveSync(specifier, import.meta.dir)).arrayBuffer())
+
+/** Engines that write a workbook before the script under test runs. Loading them takes seconds, so tests share them. */
+const fixtureEngines = memoize(async () =>
+  loadSpreadsheetEngines(
+    await packageFile('excelize-wasm/excelize.wasm.gz'),
+    await packageFile('@ironcalc/wasm/wasm_bg.wasm'),
+  ),
+)
 
 const partsOf = async (file: StoredFile) => unzipSync(new Uint8Array(await file.blob.arrayBuffer()))
 
@@ -101,7 +94,7 @@ saveFile('budget.xlsx', f.WriteToBuffer().buffer)
 `
 
 /** The tool over one runner, its files kept in the attachment store, with these limits, offering these skills. */
-const toolWith = (runner: Runner, limits: Partial<SandboxLimits> = {}, skills: string[] = []) =>
+const toolWith = (runner: TestRunner, limits: Partial<SandboxLimits> = {}, skills: string[] = []) =>
   createOfficeScriptTool({
     runScript: (job) => runner(job, { ...sandboxLimits, ...limits }),
     storeFiles: async (files) => files.forEach((file) => attachmentStore.set(file.id, file)),
@@ -110,7 +103,7 @@ const toolWith = (runner: Runner, limits: Partial<SandboxLimits> = {}, skills: s
   })
 
 /** Run a script that must succeed, and the first file it saved. */
-const runOkWith = async (runner: Runner, script: string, inputs?: string[]) => {
+const runOkWith = async (runner: TestRunner, script: string, inputs?: string[]) => {
   const output = (await toolWith(runner).execute({ script, inputs })) as OfficeScriptOutput
   if (!output.ok) {
     throw new Error(output.error)
@@ -118,10 +111,9 @@ const runOkWith = async (runner: Runner, script: string, inputs?: string[]) => {
   return { output, file: attachmentStore.get(output.files[0].id)! }
 }
 
-describe.each([
-  ['with Symbol.dispose', inProcess],
-  ['without Symbol.dispose', withoutSymbolDispose],
-] as const)('run_office_script on workbooks %s', (_, runner) => {
+describe('run_office_script on workbooks', () => {
+  const runner = withoutSymbolDispose
+
   const run = (script: string, inputs?: string[], limits?: Partial<SandboxLimits>) =>
     toolWith(runner, limits).execute({ script, inputs }) as Promise<OfficeScriptOutput>
 
@@ -436,10 +428,7 @@ saveFile('table.xlsx', f.WriteToBuffer().buffer)
   })
 
   it('edits a workbook opened with its password, and saves it without one', async () => {
-    const engines = await loadSpreadsheetEngines(
-      await packageFile('excelize-wasm/excelize.wasm.gz'),
-      await packageFile('@ironcalc/wasm/wasm_bg.wasm'),
-    )
+    const engines = await fixtureEngines()
     const locked = engines.excelize.NewFile()
     locked.SetCellValue('Sheet1', 'A1', 5)
     const { buffer } = locked.WriteToBuffer({ Password: 'pw' })
@@ -668,10 +657,7 @@ saveFile('a.xlsx', fflate.zipSync(parts))
   })
 
   it('keeps a fetching formula the workbook had, and look-alikes that fetch nothing', async () => {
-    const engines = await loadSpreadsheetEngines(
-      await packageFile('excelize-wasm/excelize.wasm.gz'),
-      await packageFile('@ironcalc/wasm/wasm_bg.wasm'),
-    )
+    const engines = await fixtureEngines()
     const book = engines.excelize.NewFile()
     book.SetCellFormula('Sheet1', 'A1', '_xlfn.WEBSERVICE("https://example.com/feed")')
     const { buffer } = book.WriteToBuffer()
@@ -928,7 +914,7 @@ saveFile('empty.xlsx', f.WriteToBuffer().buffer)
   })
 })
 
-// Once, not in both runners: the pattern scan these guard is the same code whether or not `Symbol.dispose` exists.
+// In-process, so these also cover workbook calls where `Symbol.dispose` exists, as in Chromium.
 describe('run_office_script storing formula results', () => {
   // JavaScriptCore stopped matching a sheetData from about 0.65 MiB with a pattern that tested every character of
   // it. Thirty rows of 28,000 characters reach 0.8 MiB with few formulas to compute.

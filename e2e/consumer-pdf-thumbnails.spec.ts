@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import { importBackup } from './import-backup'
 import { PDFDocument, PDFName, PDFString, rgb, StandardFonts } from 'pdf-lib'
@@ -69,6 +69,12 @@ const recordRenderModes = async (page: Page) => {
     [...(await pdf.save())],
   )
   return () => page.evaluate(() => window.pdfRenderModes)
+}
+
+/** A blank canvas is visible before React-PDF sets its width and hides it to draw the page. */
+const expectDrawn = async (canvas: Locator) => {
+  await expect(canvas).toHaveAttribute('width')
+  await expect(canvas).toBeVisible()
 }
 
 test('PDF history previews wait for visibility, retain their size, and open normally', async ({ page }) => {
@@ -153,7 +159,7 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   await expect(page.locator('.react-pdf__Document')).toHaveCount(0)
 
   await card.scrollIntoViewIfNeeded()
-  await expect(card.locator('.react-pdf__Page canvas')).toBeVisible()
+  await expectDrawn(card.locator('.react-pdf__Page canvas'))
   const after = (await card.boundingBox())!
   // Firefox reports sub-pixel noise (175.99998 vs 176) after scrolling; a real layout shift is far larger.
   expect(after.width).toBeCloseTo(before.width, 1)
@@ -173,7 +179,7 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   await expect(previewPages.last()).toHaveAttribute('data-page-number', '50')
   // At a pixel ratio of 1 the tall page needs 1.5M pixels, over its 2^26 / 50 share of the budget.
   const tallPageCanvas = preview.locator('.react-pdf__Document > [data-page-number="2"] canvas')
-  await expect(tallPageCanvas).toBeVisible()
+  await expectDrawn(tallPageCanvas)
   const canvasPixels = await tallPageCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.width * canvas.height)
   expect(canvasPixels).toBeGreaterThan(0)
   expect(canvasPixels).toBeLessThanOrEqual(2 ** 26 / 50)
@@ -227,7 +233,7 @@ test('the side panel draws a page with too many links without them and says so, 
   ).toBeVisible({ timeout: 30_000 })
   const firstPage = preview.locator('.react-pdf__Document > [data-page-number="1"]')
   const secondPage = preview.locator('.react-pdf__Document > [data-page-number="2"]')
-  await expect(secondPage.locator('canvas')).toBeVisible()
+  await expectDrawn(secondPage.locator('canvas'))
   await expect(secondPage.locator('.textLayer')).toBeAttached()
   await expect(secondPage.locator('.linkAnnotation')).toHaveCount(0)
   await expect(firstPage.locator('.textLayer')).toBeAttached()
@@ -269,7 +275,7 @@ test('a PDF thumbnail whose code does not load leaves its card and the app up, a
 
   await page.unroute(thumbnailChunk)
   const onlineCard = await attachPdf('online.pdf')
-  await expect(onlineCard.locator('.react-pdf__Page canvas')).toBeVisible()
+  await expectDrawn(onlineCard.locator('.react-pdf__Page canvas'))
   await expect(page.locator('textarea')).toBeVisible()
 })
 
@@ -302,9 +308,9 @@ test("a PDF's thumbnail draws in a renderer that stops with it, and fetches pdfj
     buffer: Buffer.from(await pdf.save()),
   })
   const remove = page.getByRole('button', { name: 'Remove symbols.pdf' })
-  // The canvas stays hidden until its page is drawn.
+  // The canvas is hidden only while its page is being drawn, so one that shows may still be empty.
+  await expect.poll(renderModes).toEqual([true])
   await expect(remove.locator('..').locator('.react-pdf__Page canvas')).toBeVisible()
-  expect(await renderModes()).toEqual([true])
   await expect.poll(() => pdfRenderers(page).length).toBe(1)
   expect(pdfjsFiles).toContainEqual({
     path: '/pdfjs/standard_fonts/FoxitSymbol.pfb',

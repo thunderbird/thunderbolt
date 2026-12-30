@@ -92,20 +92,6 @@ describe('MemoizedMarkdown — strikethrough', () => {
 describe('MemoizedMarkdown — LaTeX', () => {
   afterEach(cleanup)
 
-  it('renders inline `$…$` math as KaTeX', async () => {
-    const { container } = renderMarkdown('The variable $a^3$ matters.')
-    // remark-math + rehype-katex emit a `.katex` span; raw `$` text is consumed.
-    await flushLazyLoad()
-    expect(container.querySelector('.katex')).not.toBeNull()
-    expect(container.textContent).not.toContain('$a^3$')
-  })
-
-  it('renders block `$$…$$` math as a KaTeX display block', async () => {
-    const { container } = renderMarkdown('$$F = G \\frac{M_1 M_2}{R^2}$$')
-    await flushLazyLoad()
-    expect(container.querySelector('.katex-display')).not.toBeNull()
-  })
-
   it('still renders ordinary GFM markdown alongside math', async () => {
     const { container } = renderMarkdown('**bold** and $x^2$')
     expect(container.querySelector('strong')?.textContent).toBe('bold')

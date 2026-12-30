@@ -36,13 +36,14 @@ it('warms messages after a rendering opportunity without needing a chat route', 
     await getClock().tickAsync(16)
   })
   expect(loadMessages).not.toHaveBeenCalled()
-  expect(trackEvent).not.toHaveBeenCalled()
+  // The tick can also run a timer left by an earlier test file, which sends an event of its own.
+  expect(trackEvent).not.toHaveBeenCalledWith('app_content_ready', expect.anything())
 
   await act(async () => {
     await getClock().tickAsync(16)
   })
   expect(loadMessages).toHaveBeenCalledTimes(1)
-  expect(trackEvent).toHaveBeenCalledTimes(1)
+  expect(trackEvent).toHaveBeenCalledWith('app_content_ready', expect.anything())
 })
 
 it('waits for suspended chat content before reporting readiness and warming messages', async () => {

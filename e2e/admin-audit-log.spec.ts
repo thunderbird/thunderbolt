@@ -14,7 +14,10 @@ const openFilters = (page: Page) => page.getByRole('button', { name: /^Filters/ 
 
 const pick = async (page: Page, filter: string, option: string) => {
   await page.getByRole('combobox', { name: filter }).click()
-  await page.getByRole('option', { name: option, exact: true }).click()
+  const item = page.getByRole('option', { name: option, exact: true })
+  // In Firefox, the menu can scroll between mouse down and mouse up.
+  await item.hover()
+  await item.click()
 }
 
 const searchPlaceholder = 'Search people, resources or events'
@@ -38,26 +41,30 @@ test('an admin action shows up after a reload, and the action filter narrows to 
   await expect(eventRows(page).filter({ hasNotText: 'Group created' })).toHaveCount(0)
 })
 
-test('a link to one target lists it alone, and outcome and date filters narrow it away', async ({ page, adminApi }) => {
-  const group = await adminApi.seedGroup()
-  const targetLink = `/admin/audit-log?targetType=local_group&targetId=${group.id}`
+test(
+  'a link to one target lists it alone, and outcome and date filters narrow it away',
+  { tag: '@narrow' },
+  async ({ page, adminApi }) => {
+    const group = await adminApi.seedGroup()
+    const targetLink = `/admin/audit-log?targetType=local_group&targetId=${group.id}`
 
-  await page.goto(targetLink)
-  await expect(eventRows(page)).toHaveCount(1)
-  await expect(eventRows(page)).toContainText('Group created')
-  await expect(page.getByText(`Target: ${group.id}`)).toBeVisible()
+    await page.goto(targetLink)
+    await expect(eventRows(page)).toHaveCount(1)
+    await expect(eventRows(page)).toContainText('Group created')
+    await expect(page.getByText(`Target: ${group.id}`)).toBeVisible()
 
-  await openFilters(page)
-  await pick(page, 'Outcome', 'Denied')
-  await expect(page.getByText('No matching events.')).toBeVisible()
+    await openFilters(page)
+    await pick(page, 'Outcome', 'Denied')
+    await expect(page.getByText('No matching events.')).toBeVisible()
 
-  await page.goto(targetLink)
-  await expect(eventRows(page)).toHaveCount(1)
-  await openFilters(page)
-  await pickDate(page, 'From', new Date(Date.now() + 24 * 60 * 60 * 1000))
-  await expect(page).toHaveURL(/[?&]from=/)
-  await expect(page.getByText('No matching events.')).toBeVisible()
-})
+    await page.goto(targetLink)
+    await expect(eventRows(page)).toHaveCount(1)
+    await openFilters(page)
+    await pickDate(page, 'From', new Date(Date.now() + 24 * 60 * 60 * 1000))
+    await expect(page).toHaveURL(/[?&]from=/)
+    await expect(page.getByText('No matching events.')).toBeVisible()
+  },
+)
 
 test('the action and target filters offer the organization resource events', async ({ page, adminApi }) => {
   await adminApi.setPolicy('personal_models_allowed', false)
@@ -155,33 +162,34 @@ test('the search finds events by the name of their action', async ({ page, admin
   await expect(memberRows.filter({ hasText: 'Signed in' })).not.toHaveCount(0)
 })
 
-test('opening an event shows its actor and target in the panel, linked to their own screens', async ({
-  page,
-  adminApi,
-}) => {
-  const group = await adminApi.seedGroup()
-  const { events } = await adminApi.request<AuditEventPage>(
-    'GET',
-    `admin/audit-events?action=local_group.created&targetType=local_group&targetId=${group.id}`,
-  )
-  const [created] = events
-  expect(created.actorLabel).toBeTruthy()
+test(
+  'opening an event shows its actor and target in the panel, linked to their own screens',
+  { tag: '@narrow' },
+  async ({ page, adminApi }) => {
+    const group = await adminApi.seedGroup()
+    const { events } = await adminApi.request<AuditEventPage>(
+      'GET',
+      `admin/audit-events?action=local_group.created&targetType=local_group&targetId=${group.id}`,
+    )
+    const [created] = events
+    expect(created.actorLabel).toBeTruthy()
 
-  await page.goto(`/admin/audit-log?targetType=local_group&targetId=${group.id}`)
-  const row = page.getByRole('button', {
-    name: `Open Group created ${group.name} by ${created.actorLabel}`,
-    exact: true,
-  })
-  // No row highlight check: on narrow screens the panel covers the list.
-  await row.click()
+    await page.goto(`/admin/audit-log?targetType=local_group&targetId=${group.id}`)
+    const row = page.getByRole('button', {
+      name: `Open Group created ${group.name} by ${created.actorLabel}`,
+      exact: true,
+    })
+    // On narrow screens the panel covers the selected row.
+    await row.click()
 
-  const panel = page.getByRole('complementary').or(page.getByRole('dialog'))
-  await expect(panel.getByRole('heading', { name: 'Group created', exact: true })).toBeVisible()
-  await expect(panel.getByRole('link', { name: created.actorLabel ?? '', exact: true })).toBeVisible()
-  await expect(panel.getByText(created.actorId ?? '', { exact: true })).toBeVisible()
-  await expect(panel.getByText(group.id, { exact: true })).toBeVisible()
+    const panel = page.getByRole('complementary').or(page.getByRole('dialog'))
+    await expect(panel.getByRole('heading', { name: 'Group created', exact: true })).toBeVisible()
+    await expect(panel.getByRole('link', { name: created.actorLabel ?? '', exact: true })).toBeVisible()
+    await expect(panel.getByText(created.actorId ?? '', { exact: true })).toBeVisible()
+    await expect(panel.getByText(group.id, { exact: true })).toBeVisible()
 
-  await panel.getByRole('link', { name: group.name, exact: true }).click()
-  await expect(page).toHaveURL(/\/admin\/groups$/)
-  await expect(page.getByRole('heading', { name: group.name, exact: true })).toBeVisible()
-})
+    await panel.getByRole('link', { name: group.name, exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/groups$/)
+    await expect(page.getByRole('heading', { name: group.name, exact: true })).toBeVisible()
+  },
+)

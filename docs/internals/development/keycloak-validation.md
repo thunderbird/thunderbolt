@@ -65,7 +65,7 @@ Tear it down with `docker compose -f e2e/keycloak/docker-compose.yml --env-file 
 
 The extension delivers after Keycloak's own transaction commits, so every assertion polls until Thunderbolt shows the change. After an approved link review, the isolation suite resets the extension's `create_outcome_unknown` row, as an operator must (see [Provisioning](../../self-hosting/provisioning.md#collisions-and-the-review-queue)). Runs leave their users behind with unique names; tear the stack down for a clean slate. Run `load.test.ts` last: the users it leaves in `globex` make every later full sync of that realm slow enough to time out the scenario suites.
 
-`bun run test:scim-load` is the in-process counterpart of `load.test.ts`: 5,000 Entra-shaped users from four app instances on `TEST_POSTGRES_URL`, then the same sync again. Set `SCIM_LOAD_BUDGET=1` to apply the SCIM budget.
+`bun run test:scim-load` provisions 5,000 users with Entra-style requests, then syncs them again and checks that the second pass adds no audit events. Four app instances share a database on `TEST_POSTGRES_URL`. Each has its own connection pool so that advisory locks cannot take every connection needed for writes. Allow up to 40 connections for the app instances and one for database setup. Set `SCIM_LOAD_BUDGET=1` to apply the SCIM rate limit.
 
 ## What it can't cover
 

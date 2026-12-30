@@ -142,8 +142,9 @@ test('a high-rate markdown stream preserves a focused draft and persists the com
   await expect(page.getByRole('heading', { name: 'Streaming section 1', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toBeVisible()
   const draft = 'Keep this unsent draft while the answer streams.\nAnd keep its second line.'
-  await composer.fill(draft)
-  await composer.pressSequentially(' Still focused.', { delay: 20 })
+  await composer.click()
+  await page.keyboard.insertText(draft)
+  await page.keyboard.type(' Still focused.', { delay: 20 })
   const reply = page.locator('[data-quotable-message-id]').last()
   await expect(reply).toContainText(performanceStreamEnd, { timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0)
@@ -188,7 +189,7 @@ test('sending into a long chat preserves its historical messages and the complet
 
   await page.reload()
 
-  await expect(messages).toHaveCount(messageCount + 2)
+  await expect(messages).toHaveCount(messageCount + 2, { timeout: 30_000 })
   expect(
     await messages.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-message-id'))),
   ).toEqual(completeIds)

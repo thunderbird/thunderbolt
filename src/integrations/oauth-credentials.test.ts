@@ -21,11 +21,6 @@ import { rejectNestedTransactions } from '@/test-utils/flat-transactions'
 describe('isTokenFresh', () => {
   const now = 1_700_000_000_000
 
-  it('returns true when token has more than 60 seconds until expiry', () => {
-    const expiresAt = now + 120_000
-    expect(isTokenFresh(expiresAt, now)).toBe(true)
-  })
-
   it('returns false when token has less than 60 seconds until expiry', () => {
     const expiresAt = now + 30_000
     expect(isTokenFresh(expiresAt, now)).toBe(false)

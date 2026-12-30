@@ -41,11 +41,6 @@ describe('lingui identity macros (bun test harness)', () => {
     expect(t`Hello ${name}!`).toBe('Hello Ada!')
   })
 
-  it('t composes with plural() like the real macro nesting', () => {
-    const count = 2
-    expect(t`${plural(count, { one: '# chat', other: '# chats' })}`).toBe('2 chats')
-  })
-
   it('useLingui returns the identity t', () => {
     const { t: hookT } = useLingui()
     expect(hookT`Plain text`).toBe('Plain text')

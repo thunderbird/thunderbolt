@@ -74,12 +74,6 @@ describe('ExternalLinkDialog', () => {
       expect(openButton).toBeDisabled()
     })
 
-    it('should keep close button enabled when isOpening', () => {
-      render(<ExternalLinkDialog {...defaultProps} isOpening />)
-
-      expect(screen.getByRole('button', { name: 'Close' })).not.toBeDisabled()
-    })
-
     it('should render "Open in Sidebar" button when onOpenInApp is provided', () => {
       const mockOpenInApp = mock()
       render(<ExternalLinkDialog {...defaultProps} onOpenInApp={mockOpenInApp} />)
@@ -175,21 +169,6 @@ describe('ExternalLinkDialog', () => {
 
       const reportedError = await reported
       expect(reportedError).toBe(rejectError)
-    })
-  })
-
-  describe('accessibility', () => {
-    it('should have alertdialog role', () => {
-      render(<ExternalLinkDialog {...defaultProps} />)
-
-      const dialog = screen.getByRole('alertdialog')
-      expect(dialog).toBeInTheDocument()
-    })
-
-    it('should have proper title', () => {
-      render(<ExternalLinkDialog {...defaultProps} />)
-
-      expect(screen.getByText('Open External Link')).toBeInTheDocument()
     })
   })
 })

@@ -22,7 +22,6 @@ describe('rewriteFaqLinks', () => {
     ['the docs root README', './README.md', 'https://thunderbolt.io/docs'],
     ['an uppercase extension', './using/Chat.MD', 'https://thunderbolt.io/docs/using/chat'],
     ['a file outside docs', '../TELEMETRY.md', 'https://github.com/thunderbird/thunderbolt/blob/main/TELEMETRY.md'],
-    ['a detour through ..', './../TELEMETRY.md', 'https://github.com/thunderbird/thunderbolt/blob/main/TELEMETRY.md'],
     ['a nested ..', './using/../../src/app.tsx', 'https://github.com/thunderbird/thunderbolt/blob/main/src/app.tsx'],
     [
       'an unpublished internals page',

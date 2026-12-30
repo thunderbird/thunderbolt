@@ -2,7 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { spawn } from 'node:child_process'
+import { randomInt } from 'node:crypto'
+import { once } from 'node:events'
 import { join, relative } from 'node:path'
+import { createInterface } from 'node:readline'
 import packageJson from '../package.json'
 
 /** A CI test job whose changed test files get re-run five times on pull requests. */
@@ -23,7 +27,13 @@ const toGlob = (cwd: string, arg: string) => join(cwd, arg.endsWith('/') ? `${ar
 
 /** The flags a re-run keeps, so a test passes or fails in it as it does in the suite. */
 const keptFlags = (tokens: string[]) =>
-  tokens.filter((token, i) => token === '--timeout' || tokens[i - 1] === '--timeout')
+  tokens.filter(
+    (token, i) =>
+      token === '--timeout' ||
+      tokens[i - 1] === '--timeout' ||
+      token.startsWith('--parallel=') ||
+      token === '--no-isolate',
+  )
 
 /**
  * Reads the `bun test` invocations of a package.json script (joined with `&&`) as group rules, so the
@@ -87,6 +97,37 @@ export const selectChangedTests = (changedFiles: string[], scope: Scope): TestGr
     }))
     .filter((group) => group.files.length > 0)
 
+/** Two Bun --parallel workers exceeded 16 GiB on backend repeats. Separate processes use less memory. */
+export const rerunShards = ({ cwd, files }: TestGroup) => (cwd === 'backend' && files.length > 1 ? ['1/2', '2/2'] : [])
+
+/** Actions can't nest log groups from concurrent processes. Keep the error annotations clickable. */
+export const shardLine = (shard: string, line: string) => {
+  if (!line || line === '::endgroup::') {
+    return
+  }
+  if (line.startsWith('::error ')) {
+    return line
+  }
+  return `[${shard}] ${line.replace(/^::group::/, '')}`
+}
+
+/** Bun prints its seed at the end, which a step timeout can cut off. */
+const runShard = async (cwd: string, args: string[], shard: string) => {
+  const seed = randomInt(2 ** 32)
+  console.log(`[${shard}] --seed=${seed}`)
+  const child = spawn('bun', [...args, `--shard=${shard}`, `--seed=${seed}`], { cwd })
+  for (const input of [child.stdout, child.stderr]) {
+    createInterface({ input }).on('line', (line) => {
+      const message = shardLine(shard, line)
+      if (message) {
+        console.log(message)
+      }
+    })
+  }
+  await once(child, 'close')
+  return child.exitCode ?? 1
+}
+
 /** Narrows a CLI argument to a known `Scope`; undefined or unknown names are not scopes. */
 const isScope = (value: string | undefined): value is Scope => value !== undefined && value in rules
 
@@ -104,8 +145,17 @@ if (import.meta.main) {
     console.log(`No changed ${scope} test files.`)
     process.exit(0)
   }
-  for (const { cwd, flags, files } of groups) {
+  for (const group of groups) {
+    const { cwd, flags, files } = group
+    const args = ['test', ...flags, '--randomize', '--rerun-each', '5', ...files.map((file) => `./${file}`)]
     console.log(`Re-running 5x from ${cwd}:\n  ${files.join('\n  ')}`)
-    await Bun.$`bun test ${flags} --randomize --rerun-each 5 ${files.map((file) => `./${file}`)}`.cwd(cwd)
+    const shards = rerunShards(group)
+    const codes = shards.length
+      ? await Promise.all(shards.map((shard) => runShard(cwd, args, shard)))
+      : [(await Bun.$`bun ${args}`.cwd(cwd).nothrow()).exitCode]
+    const failure = codes.find((code) => code !== 0)
+    if (failure) {
+      process.exit(failure)
+    }
   }
 }

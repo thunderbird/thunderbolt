@@ -383,12 +383,6 @@ describe('ChatSkillsBar', () => {
         useEnabledSkills: fakeUseEnabledSkills(new Set(['a'])),
       })
 
-    it('shows the pinned chips outside minimal mode', () => {
-      renderPinned()
-
-      expect(screen.getByText('Daily Brief')).toBeTruthy()
-    })
-
     it('renders from a persisted config before the fetch answers', () => {
       useConfigStore.setState({ config: { minimalMode: false }, configLoaded: false })
       renderPinned()

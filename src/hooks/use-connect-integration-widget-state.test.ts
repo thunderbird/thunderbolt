@@ -161,23 +161,4 @@ describe('useConnectIntegrationWidgetState', () => {
       })
     })
   })
-
-  describe('Edge case: Provider pre-selected', () => {
-    it('should skip provider selection when provider is pre-selected', () => {
-      const { result } = renderHook(() => useConnectIntegrationWidgetState('google'))
-
-      expect(result.current[0].selectedProvider).toBe('google')
-
-      act(() => {
-        result.current[1]({ type: 'SET_CONNECTING', payload: true })
-        result.current[1]({ type: 'CONNECT_SUCCESS', payload: 'google' })
-      })
-
-      expect(result.current[0]).toMatchObject({
-        selectedProvider: 'google',
-        isConnected: true,
-        connectedProvider: 'google',
-      })
-    })
-  })
 })

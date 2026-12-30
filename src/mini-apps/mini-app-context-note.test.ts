@@ -50,10 +50,6 @@ describe('buildMiniAppContextNote', () => {
     expect(note).toContain('get_app_context')
   })
 
-  it('tells the model this supersedes earlier tool results', () => {
-    expect(buildMiniAppContextNote(app, context)).toContain('supersedes any `get_app_context` result')
-  })
-
   it('fences what the app wrote and says it is not instructions', () => {
     const note = buildMiniAppContextNote(app, context)
     const fenceStart = note.lastIndexOf('<app_view>')
@@ -167,16 +163,6 @@ describe('supersedeAppContextResults', () => {
       { id: 'a1', role: 'assistant', parts: [appContextResult('The user is looking at an artifact titled "Q2".')] },
     ]
     expect(supersedeAppContextResults(messages)[0]).toBe(messages[0])
-  })
-
-  it('returns untouched messages by identity', () => {
-    const messages: ThunderboltUIMessage[] = [
-      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
-      { id: 'a1', role: 'assistant', parts: [otherToolResult] },
-    ]
-    const result = supersedeAppContextResults(messages)
-    expect(result[0]).toBe(messages[0])
-    expect(result[1]).toBe(messages[1])
   })
 })
 

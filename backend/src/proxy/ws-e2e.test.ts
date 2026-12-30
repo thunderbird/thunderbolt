@@ -563,79 +563,28 @@ describe('Universal proxy WS observability — error_type per close path', () =>
   }, 15_000)
 
   it('emits error_type=cap_exceeded when pre-connect queue overflows', async () => {
-    // Upstream that never opens — every message the client sends queues
-    // server-side until the queue cap fires.
-    const slowOpenUpstream = (_url: string, _protocols?: string[]): WebSocket => {
-      const proto = _protocols ? _protocols[0] : undefined
-      // Connect to an unused high port so the connect hangs in CONNECTING.
-      // Bun's WebSocket fires no `open` until/unless TCP completes.
-      const ws = new WebSocket(`ws://127.0.0.1:1`, proto)
-      // Suppress the error event so the relay's `error` listener does not
-      // race the queue overflow path. We want the *message handler's* queue
-      // overflow branch (4008), not the upstream-error branch (1011).
-      ws.addEventListener('error', (e) => e.preventDefault?.())
-      return ws
-    }
-
+    const upstream = await startUpstreamServer()
     const { recorder, logs } = captureWsRecorder()
-    const observedHandle = await createTestApp({
-      database: iso.db,
-      upstreamWsFactory: slowOpenUpstream,
-      proxyObservability: recorder,
-    })
-    await new Promise<void>((resolve) => {
-      observedHandle.app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve())
-    })
-    handles.push(observedHandle)
-    const observedPort = (observedHandle.app as unknown as { server: { port: number } }).server!.port
+    const relay = await startRelay(upstream.port, recorder)
+    upstreams.push(relay, upstream)
 
-    const client = new WebSocket(
-      `ws://127.0.0.1:${observedPort}/v1/proxy/ws`,
-      buildProtocols('wss://upstream.test/', observedHandle.bearerToken),
-    )
-
-    await new Promise<void>((resolve) => {
-      client.addEventListener('open', () => resolve())
-      client.addEventListener('close', () => resolve())
-      client.addEventListener('error', () => resolve())
-    })
-
-    // Flood the relay with messages while upstream is still CONNECTING / fails.
-    // 64-message cap + 256 KiB cap — send 70 small messages and one huge one
-    // to guarantee at least one of the caps fires before upstream errors out.
-    if (client.readyState === WebSocket.OPEN) {
-      for (let i = 0; i < 70; i++) {
-        try {
-          client.send(`m${i}`)
-        } catch {
-          break
-        }
-      }
-      try {
-        client.send('x'.repeat(300_000))
-      } catch {
-        // already closed by overflow
-      }
+    const client = new WebSocket(relay.url, relayProtocols)
+    await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
+    const closed = waitForClose(client)
+    // The bearer check is held, so every frame queues and only the queue cap can close the socket.
+    const frame = new Uint8Array(16 * 1024)
+    for (let i = 0; i < 100; i++) {
+      client.send(frame)
     }
-
-    await new Promise<void>((resolve) => {
-      if (client.readyState === WebSocket.CLOSED) {
-        resolve()
-      } else {
-        client.addEventListener('close', () => resolve())
-      }
-    })
+    await closed
+    relay.releaseAuth()
 
     await waitForWsRelayLog(logs)
-    const relay = logs.find((l) => (l as { event?: string }).event === 'proxy_ws_relay') as
+    const log = logs.find((l) => (l as { event?: string }).event === 'proxy_ws_relay') as
       | { error_type?: string; status?: number }
       | undefined
-    expect(relay).toBeDefined()
-    // Either the queue overflow fired first (4008/cap_exceeded) or the upstream
-    // dial failed first (1011/upstream_5xx). Both are legitimate proxy errors
-    // we want categorised — never undefined.
-    expect(relay?.error_type).toBeDefined()
-    expect(['cap_exceeded', 'upstream_5xx']).toContain(relay?.error_type as string)
+    expect(log?.error_type).toBe('cap_exceeded')
+    expect(log?.status).toBe(wsCloseCodes.queueOverflow)
   }, 15_000)
 
   it('emits no error_type when the upstream closes cleanly with code 1000', async () => {

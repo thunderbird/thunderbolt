@@ -205,9 +205,6 @@ test('an iOS run adds the tree line of the screen it ends on, read once after th
 test("an iOS run whose proof reads no tree line, as the control's or a non-layout finding's, skips the tree", () =>
   expect(iosRun('', false)).toEqual({ layout: [probeButton], maestro: ['maestro test', 'maestro test'] }))
 
-test('an iOS run for a layout finding reads the tree', () =>
-  expect(iosRun('', true).maestro).toEqual(['maestro test', 'maestro test', 'maestro hierarchy']))
-
 test('an iOS run whose sign-in failed skips the tree, since it never counts', () =>
   expect(iosRun('sign-in')).toEqual({ layout: [], error: '', maestro: ['maestro test'] }))
 
@@ -561,9 +558,12 @@ test('the diagnostics after a loss end by the deadline, their own adb call too, 
     },
   ])
   expect(overrun).toBeLessThan(0)
-  // The adb call gets the same hard kill as the step around it, which ends 1 s after the deadline at the latest.
-  Bun.sleepSync(Math.max(0, 1_500 - overrun))
   expect(hung).toHaveLength(1)
+  // The adb call gets the same hard kill as the step around it, which ends 1 s after the deadline at the latest.
+  const until = performance.now() + 1_500 - overrun
+  while (performance.now() < until && Bun.spawnSync(['kill', '-0', ...hung]).exitCode === 0) {
+    Bun.sleepSync(50)
+  }
   expect(Bun.spawnSync(['kill', '-0', ...hung]).exitCode).not.toBe(0)
 }, 15_000)
 

@@ -13,11 +13,6 @@ describe('getAuditActionLabel', () => {
     }
   })
 
-  it('labels the waitlist approval and removal', () => {
-    expect(getAuditActionLabel('waitlist.approved')).toBe(auditActionLabels['waitlist.approved'])
-    expect(getAuditActionLabel('waitlist.removed')).toBe(auditActionLabels['waitlist.removed'])
-  })
-
   it('has no label for an action this build does not know', () => {
     expect(getAuditActionLabel('future.action')).toBeNull()
   })

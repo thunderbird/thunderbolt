@@ -147,15 +147,4 @@ describe('startOAuthFlowLoopback', () => {
     expect(tauriCore.invoke).toHaveBeenCalledWith('stop_oauth_server', start?.[1])
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })
-
-  it('cleanup on success: unlisten is called after successful flow', async () => {
-    listenSpy.mockImplementation(async (_event: string, cb: (event: { payload: { url: string } }) => void) => {
-      queueMicrotask(() => cb({ payload: { url: 'http://localhost:17421?code=auth_code&state=mock-state-uuid' } }))
-      return unlistenFn
-    })
-
-    await startOAuthFlowLoopback(mockHttpClient, 'microsoft')
-
-    expect(unlistenFn).toHaveBeenCalledTimes(1)
-  })
 })

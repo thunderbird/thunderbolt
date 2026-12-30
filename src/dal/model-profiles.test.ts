@@ -232,8 +232,6 @@ describe('Model Profiles DAL', () => {
 
       const profile = await getModelProfile(getDb(), defaultModelOpus55.id)
       expect(profile).not.toBe(null)
-      expect(defaultModelProfileOpus55.modelId).toBe(defaultModelOpus55.id)
-      expect(defaultModelProfileOpus55.temperature).toBeNull()
       expect(profile?.temperature).toBeNull()
       expect(profile?.maxSteps).toBe(defaultModelProfileOpus55.maxSteps)
       expect(profile?.maxAttempts).toBe(defaultModelProfileOpus55.maxAttempts)

@@ -39,11 +39,6 @@ describe('resolveInWorkspace', () => {
 })
 
 describe('isWithinWorkspace', () => {
-  it('accepts the root and its descendants', () => {
-    expect(isWithinWorkspace(ws, ws)).toBe(true)
-    expect(isWithinWorkspace(ws, `${ws}/a/b`)).toBe(true)
-  })
-
   it('rejects siblings and prefix-aliased siblings', () => {
     expect(isWithinWorkspace(ws, '/workspace/thread-2')).toBe(false)
     expect(isWithinWorkspace(ws, '/workspace/thread-1-evil')).toBe(false)

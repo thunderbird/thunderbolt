@@ -56,7 +56,8 @@ for (const viewport of [
       test(`standalone sign-out returns to local use after choosing ${option}`, async ({ page }) => {
         const errors = collectPageErrors(page)
         await openStandalone(page, '/chats/new')
-        await expect(page.getByRole('region', { name: 'Connect your AI', exact: true })).toBeVisible()
+        const connect = page.getByRole('region', { name: 'Connect your AI', exact: true })
+        await expect(connect).toBeVisible()
         await openSidebarOnMobile(page)
         await page.getByRole('button', { name: 'Sign in', exact: true }).click()
         await dismissAutomaticSyncSetup(page)
@@ -83,8 +84,9 @@ for (const viewport of [
           await dialog.getByText('Delete data from device', { exact: true }).click()
         }
         await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
+        // The URL can already be /chats/new before sign-out reloads the app.
+        await expect(connect).toBeVisible({ timeout: 30_000 })
         await expect(page).toHaveURL(/\/chats\/new$/)
-        await expect(page.getByRole('region', { name: 'Connect your AI', exact: true })).toBeVisible()
         const selectedServer = await page.evaluate(
           () => JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.cloudUrl,
         )

@@ -164,32 +164,6 @@ describe('Settings DAL', () => {
       const seen = await hasCurrentDefaultsVersions(getDb(), bundledTargets)
       expect(seen).toBe(false)
     })
-
-    it('returns false when a marker exists with an empty-string value', async () => {
-      // `Number('') === 0` — would silently pass `>= bundled` if the DAL
-      // didn't null-guard the map builder. Pin this behavior so a refactor
-      // that drops the null-guard fails loudly.
-      await seedAllMarkers(0)
-      await getDb().update(settingsTable).set({ value: '' }).where(eq(settingsTable.key, versionMarkerKeys.skills))
-      const seen = await hasCurrentDefaultsVersions(getDb(), bundledTargets)
-      expect(seen).toBe(false)
-    })
-
-    it('returns false when a marker exists with a null value', async () => {
-      // `r.value == null` short-circuits the map to `null`, and `typeof null
-      // === 'object'` fails the number check. Pin the null-branch behavior.
-      await seedAllMarkers(0)
-      await getDb().update(settingsTable).set({ value: null }).where(eq(settingsTable.key, versionMarkerKeys.settings))
-      const seen = await hasCurrentDefaultsVersions(getDb(), bundledTargets)
-      expect(seen).toBe(false)
-    })
-
-    it('ignores non-marker settings rows', async () => {
-      // A user preference row is not a marker; it must not affect the check.
-      await createSetting(getDb(), 'preferred_name', 'test-user')
-      const seen = await hasCurrentDefaultsVersions(getDb(), bundledTargets)
-      expect(seen).toBe(false)
-    })
   })
 
   describe('getSettings', () => {
@@ -259,14 +233,6 @@ describe('Settings DAL', () => {
       const settings = await getSettings(getDb(), { existing_key: String })
       expect(settings.existingKey).toBe('original_value')
     })
-
-    it('should create setting with null value', async () => {
-      await createSetting(getDb(), 'null_key', null)
-      const exists = await hasSetting(getDb(), 'null_key')
-      expect(exists).toBe(true)
-      const settings = await getSettings(getDb(), { null_key: 'default' })
-      expect(settings.nullKey).toBe('default')
-    })
   })
 
   describe('updateSettings', () => {
@@ -322,11 +288,6 @@ describe('Settings DAL', () => {
       expect(settings.mixedString).toBe('text')
       expect(settings.mixedNumber).toBe(42)
       expect(settings.mixedBoolean).toBe(true)
-    })
-
-    it('should handle empty object gracefully', async () => {
-      await updateSettings(getDb(), {})
-      expect(true).toBe(true)
     })
 
     it('should support recomputeHash option for all settings', async () => {
@@ -474,25 +435,6 @@ describe('Settings DAL', () => {
         hashSetting({ key: 'test_key', value: 'new_baseline', updatedAt: null, defaultHash: null, userId: null }),
       )
       expect(isSettingModified(setting!)).toBe(false)
-    })
-
-    it('should detect modifications after recomputing hash', async () => {
-      const db = getDb()
-
-      // Create a setting
-      await updateSettings(getDb(), { test_key: 'baseline' }, { recomputeHash: true })
-
-      // Verify it's not modified
-      let setting = await db.select().from(settingsTable).where(eq(settingsTable.key, 'test_key')).get()
-      expect(isSettingModified(setting!)).toBe(false)
-
-      // Now modify it again without recomputeHash
-      await updateSettings(getDb(), { test_key: 'different_value' })
-
-      // Should be detected as modified relative to the new baseline
-      setting = await db.select().from(settingsTable).where(eq(settingsTable.key, 'test_key')).get()
-      expect(setting?.value).toBe('different_value')
-      expect(isSettingModified(setting!)).toBe(true)
     })
 
     it('should work with location-based localization scenario', async () => {

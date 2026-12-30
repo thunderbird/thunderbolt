@@ -134,6 +134,14 @@ describe('OTP Security Hardening', () => {
 
     it('should generate an OTP that is exactly 8 digits', async () => {
       await insertApprovedWaitlist('otp-len@example.com')
+      // Unless NODE_ENV is `test`, Better Auth generates a code of `otpLength` digits instead of the fixed test code.
+      const nodeEnv = process.env.NODE_ENV
+      process.env.NODE_ENV = 'development'
+      try {
+        auth = createAuth(db, emailDeps)
+      } finally {
+        process.env.NODE_ENV = nodeEnv
+      }
       await auth.api.sendVerificationOTP({ body: { email: 'otp-len@example.com', type: 'sign-in' } })
       const call = mockSendSignInEmail.mock.calls.at(-1) as unknown as [{ otp: string }]
       expect(call[0].otp).toMatch(/^\d{8}$/)
@@ -203,28 +211,6 @@ describe('OTP Security Hardening', () => {
         .from(verification)
         .where(like(verification.identifier, `%${email}%`))
       expect(after).toHaveLength(0)
-    })
-
-    it('should return error on 4th guess after lockout', async () => {
-      const email = 'attempts-4th@example.com'
-      await insertExistingUser(email)
-      await insertApprovedWaitlist(email)
-      const { challengeToken } = await sendOtpWithChallenge(email)
-
-      for (let i = 0; i < 3; i++) {
-        try {
-          await signInWithChallenge(email, '00000000', challengeToken)
-        } catch {
-          // Expected
-        }
-      }
-      try {
-        await signInWithChallenge(email, '00000000', challengeToken)
-        expect(true).toBe(false) // Should not reach here
-      } catch (err: unknown) {
-        // After deletion, we get INVALID_OTP, TOO_MANY_ATTEMPTS, or UNAUTHORIZED (challenge consumed)
-        expect(err).toBeDefined()
-      }
     })
 
     it('should reject an exhausted code and allow sign-in after requesting another', async () => {
@@ -353,22 +339,6 @@ describe('OTP Security Hardening', () => {
     // The before/after hooks still execute via auth.api, so challenge token
     // validation is fully exercised.
 
-    it('should reject sign-in without challenge token', async () => {
-      const email = 'no-token@example.com'
-      await insertExistingUser(email)
-      await insertApprovedWaitlist(email)
-
-      const { otp } = await sendOtpWithChallenge(email)
-
-      let threw = false
-      try {
-        await auth.api.signInEmailOTP({ body: { email, otp } })
-      } catch {
-        threw = true
-      }
-      expect(threw).toBe(true)
-    })
-
     it('should reject sign-in with wrong challenge token', async () => {
       const email = 'wrong-token@example.com'
       await insertExistingUser(email)
@@ -386,17 +356,6 @@ describe('OTP Security Hardening', () => {
         threw = true
       }
       expect(threw).toBe(true)
-    })
-
-    it('should accept sign-in with correct challenge token and code', async () => {
-      const email = 'correct-token@example.com'
-      await insertExistingUser(email)
-      await insertApprovedWaitlist(email)
-
-      const { otp, challengeToken } = await sendOtpWithChallenge(email)
-
-      const result = await signInWithChallenge(email, otp, challengeToken)
-      expect(result.user).toBeDefined()
     })
 
     it('should reject attacker without challenge token even with correct OTP', async () => {

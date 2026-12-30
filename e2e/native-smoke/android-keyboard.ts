@@ -109,8 +109,11 @@ try {
   const name = dialog.getByRole('textbox', { name: 'Chat name' })
   await expect(name).toBeFocused()
   await touch(name)
-  execFileSync('adb', ['shell', 'input', 'text', 'KeyboardSmoke'])
-  await expect(name).toHaveValue(/KeyboardSmoke/)
+  await expect.poll(keyboardTop).toBeGreaterThan(0)
+  // Send the last key through Android to check that the WebView still receives keyboard input.
+  await name.fill('Keyboard')
+  execFileSync('adb', ['shell', 'input', 'keyevent', 'KEYCODE_1'])
+  await expect(name).toHaveValue('Keyboard1')
   const cancel = dialog.getByRole('button', { name: 'Cancel' })
   await aboveKeyboard(name, dialog.getByRole('button', { name: 'Save' }), cancel)
   await touch(cancel)

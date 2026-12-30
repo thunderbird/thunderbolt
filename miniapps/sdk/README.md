@@ -86,10 +86,9 @@ These are the bridge's rules, not the shim's, and they apply to native WebMCP to
 
 ## Tests
 
-`src/webmcp.contract.ts` is one suite of WebMCP behavior with shared tool definitions.
-`src/webmcp.test.ts` runs it against the shim, and against native WebMCP whenever the
-runtime has it. No runtime this repo tests in implements the pinned draft yet, so the
-native run is currently skipped.
+`src/webmcp.contract.ts` checks the shim against the pinned draft. The tests run in
+happy-dom, which has no native WebMCP. In `src/webmcp.test.ts`, stand-ins for the
+browser APIs let us check when the SDK keeps them and when it installs the shim.
 
 ```sh
 cd miniapps && bun run test

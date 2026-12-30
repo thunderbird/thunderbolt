@@ -2,11 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, setDefaultTimeout } from 'bun:test'
 import { deflateSync, strFromU8, strToU8, zipSync } from 'fflate'
 import JSZip from 'jszip'
 import { centralSignature, overlappingStoredEntries, withDeclaredSize, withZip64Count } from '@/test-utils/zip-fixtures'
 import { unzipWithinLimits, ZipLimitError } from './unzip-within-limits'
+
+// Several tests compress 64 MiB, which takes seconds on a slow or busy machine.
+setDefaultTimeout(60_000)
 
 const mib = 1024 * 1024
 const limits = { bytes: 32 * mib, parts: 65_535 }
@@ -135,9 +138,10 @@ describe('unzipWithinLimits', () => {
   })
 
   it('refuses parts that really unpack past the byte limit together', () => {
-    const zip = zipSync({ 'a.bin': spaces(), 'b.bin': spaces() })
+    const part = new Uint8Array(768 * 1024).fill(32)
+    const zip = zipSync({ 'a.bin': part, 'b.bin': part })
 
-    expect(() => unzipWithinLimits(zip, limits)).toThrow(new ZipLimitError('bytes'))
+    expect(() => unzipWithinLimits(zip, { ...limits, bytes: mib })).toThrow(new ZipLimitError('bytes'))
   })
 
   it('counts stored parts that share one payload at their packed size', () => {

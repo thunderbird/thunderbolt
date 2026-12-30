@@ -125,40 +125,9 @@ describe('OnboardingPrivacyStep', () => {
       const rerenderedCheckbox = document.getElementById('terms-agreement')!
       expect(rerenderedCheckbox).toHaveAttribute('aria-checked', 'true')
     })
-
-    it('should only accept boolean true, not other truthy values', async () => {
-      renderComponent()
-
-      const checkbox = document.getElementById('terms-agreement')!
-
-      fireEvent.click(checkbox)
-
-      await waitFor(() => {
-        expect(checkbox).toHaveAttribute('aria-checked', 'true')
-      })
-    })
   })
 
   describe('Business logic validation', () => {
-    it('should enable canGoNext when privacyAgreed is true', async () => {
-      render(<TestOnboardingPrivacyStepWithState />, {
-        wrapper: createTestProvider(),
-      })
-
-      const checkbox = document.getElementById('terms-agreement')!
-      const stateIndicator = screen.getByTestId('state-indicator')
-
-      expect(stateIndicator.getAttribute('data-privacy-agreed')).toBe('false')
-
-      fireEvent.click(checkbox)
-
-      await waitFor(() => {
-        expect(checkbox).toHaveAttribute('aria-checked', 'true')
-        expect(stateIndicator.getAttribute('data-privacy-agreed')).toBe('true')
-        expect(stateIndicator.getAttribute('data-can-go-next')).toBe('true')
-      })
-    })
-
     it('should disable canGoNext when privacyAgreed is false', async () => {
       render(<TestOnboardingPrivacyStepWithState />, {
         wrapper: createTestProvider(),
@@ -180,30 +149,6 @@ describe('OnboardingPrivacyStep', () => {
         expect(checkbox).toHaveAttribute('aria-checked', 'false')
         expect(stateIndicator.getAttribute('data-privacy-agreed')).toBe('false')
         expect(stateIndicator.getAttribute('data-can-go-next')).toBe('false')
-      })
-    })
-
-    it('should maintain state synchronization between checkbox and privacyAgreed', async () => {
-      render(<TestOnboardingPrivacyStepWithState />, {
-        wrapper: createTestProvider(),
-      })
-
-      const checkbox = document.getElementById('terms-agreement')!
-      const stateIndicator = screen.getByTestId('state-indicator')
-
-      expect(checkbox).toHaveAttribute('aria-checked', 'false')
-      expect(stateIndicator.getAttribute('data-privacy-agreed')).toBe('false')
-      fireEvent.click(checkbox)
-
-      await waitFor(() => {
-        expect(checkbox).toHaveAttribute('aria-checked', 'true')
-        expect(stateIndicator.getAttribute('data-privacy-agreed')).toBe('true')
-      })
-      fireEvent.click(checkbox)
-
-      await waitFor(() => {
-        expect(checkbox).toHaveAttribute('aria-checked', 'false')
-        expect(stateIndicator.getAttribute('data-privacy-agreed')).toBe('false')
       })
     })
   })
@@ -239,22 +184,6 @@ describe('OnboardingPrivacyStep', () => {
       await waitFor(() => {
         expect(checkbox).toHaveAttribute('aria-checked', 'true')
       })
-    })
-
-    it('should handle keyboard navigation', () => {
-      renderComponent()
-
-      const checkbox = document.getElementById('terms-agreement')!
-      expect(checkbox).toBeInTheDocument()
-      expect(checkbox).toHaveAttribute('role', 'checkbox')
-    })
-
-    it('should handle external link clicks', () => {
-      renderComponent()
-
-      const link = screen.getByRole('link', { name: 'Privacy Policy' })
-      expect(link).toHaveAttribute('target', '_blank')
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     })
   })
 })

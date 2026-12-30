@@ -740,6 +740,8 @@ describe('SAML Integration', () => {
         samlCert: '',
       })
 
+      // A provider row exists, so only the missing plugin can make the sign-in fail.
+      await ensureEnvSsoConnection(db, baseSettings)
       const { createAuth } = await import('./auth')
       const auth = createAuth(db)
       const app = new Elysia({ prefix: '/v1' }).mount(auth.handler)

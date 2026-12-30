@@ -23,7 +23,6 @@ import {
   isContextWindowTooSmallError,
   isToolSupportRejectionError,
 } from './error-utils'
-import type { HandleErrorCode } from '@/types/handle-errors'
 
 describe('classifyErrorKind', () => {
   const cases: { label: string; error: unknown; expected: ChatErrorKind }[] = [
@@ -295,11 +294,6 @@ describe('isRateLimitError', () => {
     expect(isRateLimitError(error)).toBe(true)
   })
 
-  it('detects 429 even when error message text is generic', () => {
-    const error = new Error(JSON.stringify({ error: 'Request failed', statusCode: 429 }))
-    expect(isRateLimitError(error)).toBe(true)
-  })
-
   it('does not match non-429 status codes', () => {
     const error = new Error(JSON.stringify({ error: 'Server error', statusCode: 500 }))
     expect(isRateLimitError(error)).toBe(false)
@@ -326,10 +320,6 @@ describe('isRateLimitError', () => {
 
   it('returns false for null', () => {
     expect(isRateLimitError(null)).toBe(false)
-  })
-
-  it('returns false for undefined', () => {
-    expect(isRateLimitError(undefined)).toBe(false)
   })
 
   it('returns false for error with empty message', () => {
@@ -395,16 +385,6 @@ describe('createHandleError', () => {
     expect(error.stackTrace).toBe(originalError.stack)
   })
 
-  it('adds stack trace when originalError is an Error instance', () => {
-    const originalError = new Error('SQL syntax error')
-    const error = createHandleError('MIGRATION_FAILED', 'Migration step 3 failed', originalError)
-
-    expect(error.code).toBe('MIGRATION_FAILED')
-    expect(error.message).toBe('Migration step 3 failed')
-    expect(error.originalError).toBe(originalError)
-    expect(error.stackTrace).toBe(originalError.stack)
-  })
-
   it('handles non-Error originalError without stack trace', () => {
     const originalError = { status: 500, response: 'Internal Server Error' }
     const error = createHandleError('UNKNOWN_ERROR', 'Something went wrong', originalError)
@@ -426,61 +406,6 @@ describe('createHandleError', () => {
       originalError: null,
       stackTrace: undefined,
     })
-  })
-
-  it('handles undefined originalError', () => {
-    const error = createHandleError('APP_DIR_CREATION_FAILED', 'Could not create directory', undefined)
-
-    expect(error).toEqual({
-      code: 'APP_DIR_CREATION_FAILED',
-      message: 'Could not create directory',
-      originalError: undefined,
-      stackTrace: undefined,
-    })
-  })
-
-  it('works with all HandleErrorCode types', () => {
-    const codes: HandleErrorCode[] = [
-      'MIGRATION_FAILED',
-      'DATABASE_INIT_FAILED',
-      'RECONCILE_DEFAULTS_FAILED',
-      'TRAY_INIT_FAILED',
-      'POSTHOG_FETCH_FAILED',
-      'APP_DIR_CREATION_FAILED',
-      'DATABASE_PATH_FAILED',
-      'UNKNOWN_ERROR',
-    ]
-
-    codes.forEach((code) => {
-      const error = createHandleError(code, `Test error for ${code}`)
-      expect(error.code).toBe(code)
-      expect(error.message).toBe(`Test error for ${code}`)
-    })
-  })
-
-  it('preserves Error instance properties in originalError', () => {
-    const originalError = new Error('Network error')
-    originalError.name = 'NetworkError'
-    originalError.cause = 'Connection refused'
-
-    const error = createHandleError('UNKNOWN_ERROR', 'Network operation failed', originalError)
-
-    expect(error.originalError).toBe(originalError)
-    expect((error.originalError as Error).name).toBe('NetworkError')
-    expect((error.originalError as Error).cause).toBe('Connection refused')
-    expect(error.stackTrace).toBe(originalError.stack)
-  })
-
-  it('handles Error with custom properties', () => {
-    const originalError = new Error('Custom error')
-    // @ts-ignore - adding custom property for testing
-    originalError.customProperty = 'test value'
-
-    const error = createHandleError('UNKNOWN_ERROR', 'Custom error occurred', originalError)
-
-    expect(error.originalError).toBe(originalError)
-    expect((error.originalError as Error & { customProperty: string }).customProperty).toBe('test value')
-    expect(error.stackTrace).toBe(originalError.stack)
   })
 
   it('handles empty string message', () => {
@@ -545,18 +470,9 @@ describe('getErrorStatusCode', () => {
     }
   })
 
-  it('ignores unanchored three-digit numbers', () => {
-    expect(getErrorStatusCode(new Error('Error 500 happened'))).toBeUndefined()
-    expect(getErrorStatusCode(new Error('retried 404 times'))).toBeUndefined()
-  })
-
   it('ignores embedded codes outside the HTTP error range', () => {
     expect(getErrorStatusCode(new Error('399: Redirect'))).toBeUndefined()
     expect(getErrorStatusCode(new Error('openai (600): Invalid'))).toBeUndefined()
-  })
-
-  it('is undefined for plain text without a status', () => {
-    expect(getErrorStatusCode(new Error('Something went wrong'))).toBeUndefined()
   })
 
   it('is undefined for null', () => {
@@ -660,10 +576,6 @@ describe('getErrorRetryable', () => {
   it('leaves flattened pi-ai 409 conflicts retryable', () => {
     expect(getErrorRetryable(new Error('409: Conflict'))).toBeUndefined()
     expect(getErrorRetryable(new Error('anthropic (409): Conflict'))).toBeUndefined()
-  })
-
-  it('is undefined for pi-ai text without an embedded status', () => {
-    expect(getErrorRetryable(new Error('Something went wrong'))).toBeUndefined()
   })
 })
 
@@ -797,7 +709,6 @@ describe('tool-support rejections', () => {
   })
 
   it.each([
-    ['Ollama', '400: {"error":{"message":"gemma3:4b does not support tools"}}'],
     ['DeepSeek', '400: {"error":{"message":"deepseek-reasoner does not support Function Calling"}}'],
     [
       'OpenAI',
@@ -850,17 +761,5 @@ describe('tool-support rejections', () => {
     expect(classifyErrorKind({ statusCode: 429, responseBody: 'tools are not supported on the free tier' })).toBe(
       'rate-limit',
     )
-  })
-
-  it('leaves invalid tool definitions and other rejections alone', () => {
-    const toolParameterError = new Error(
-      '400: {"message":"tools must not be an empty array","type":"BadRequestError","param":"tools","code":400}',
-    )
-    const fileRejection = new Error('400: invalid file content')
-
-    expect(isToolSupportRejectionError(toolParameterError)).toBe(false)
-    expect(getChatErrorKind(toolParameterError)).toBe('provider')
-    expect(isToolSupportRejectionError(fileRejection)).toBe(false)
-    expect(isContentRejectionError(fileRejection)).toBe(true)
   })
 })

@@ -23,13 +23,13 @@ PGlite initializes in preload, so these suites run in tens of milliseconds per t
 
 Preloaded via `bunfig.toml` before any tests run. It:
 
-- Pins three environment variables before anything imports `@/config/settings` or `@/db/client`:
-  - `DATABASE_DRIVER=pglite`, so `db/client.ts` doesn't throw at module load when `DATABASE_URL` is unset (any test that transitively imports `createApp` hits this).
+- Pins these environment variables, among others, before anything imports `@/config/settings` or `@/db/client`:
+  - `DATABASE_DRIVER=postgres` and a `DATABASE_URL` pointing at an unused local port. Importing `createApp` creates the PostgreSQL client in `db/client.ts`. It connects only on the first query, so an accidental query fails without touching a developer's database.
   - `RATE_LIMIT_ENABLED=false`, because `RateLimiterDrizzle` issues its own queries that bypass PGlite transaction isolation and break rollback cleanup. Every limiter factory returns a bare `new Elysia()` when disabled (`src/middleware/rate-limit.ts`), so nothing built through `createApp` throttles except the integration OAuth routes, which `index.ts` forces on. A test that requests those through `createApp` needs `getSharedIsolatedTestDb()`. The limiters are tested directly in `src/middleware/rate-limit.test.ts`, which passes `{ enabled: true }` and uses the same isolated database.
   - `BETTER_AUTH_SECRET` to a fixed value, so `signTestToken()` produces signatures the real auth stack accepts.
 - Initializes PGlite and runs migrations (the slow part).
 - Mocks `globalThis.fetch` to throw if tests call it without DI. The original is stashed on `globalThis.__originalFetch` for tests that opt in.
-- Registers a global `afterAll` closing the shared PGlite instance, the shared isolated instance, and the lazily-loaded `db/client` singleton. PGlite 0.4.x leaves WASM worker threads open without an explicit `close()`, crashing Bun with exit code 99 under `--rerun-each`.
+- Registers a global `afterAll` closing the shared PGlite instance and the shared isolated instance. PGlite 0.4.x leaves WASM worker threads open without an explicit `close()`, crashing Bun with exit code 99 under `--rerun-each`.
 
 ### 2. Choosing a database harness (`src/test-utils/db.ts`)
 
@@ -39,7 +39,7 @@ Preloaded via `bunfig.toml` before any tests run. It:
 | `getSharedIsolatedTestDb()` | One shared isolated PGlite (own connection, committed rows) | Suites that cannot use the singleton: real `.listen()` servers, transactions that set an isolation level. | None; global `afterAll` owns it                                     |
 | `createIsolatedTestDb()`    | A brand-new PGlite with its own WASM runtime                | Only when a suite genuinely needs its own instance.                                                       | `await close()` in `afterAll`, or Bun exits 99 under `--rerun-each` |
 
-`createTestDb()` returns `client`, `db`, and a `cleanup()` that rolls the transaction back; the isolated helpers return an `IsolatedTestDb` (`client`, `db`, `close()`).
+`createTestDb()` returns `client`, `db` and a `cleanup()` that rolls back the transaction. The isolated helpers return an `IsolatedTestDb` with `client`, `db` and `close()`. They copy the database after the preload runs the migrations, before any test writes to it.
 
 The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file through one WASM mutex, so a real `.listen()` server's read can block behind another test's open transaction. A `db.transaction()` call inside a test runs as a savepoint of the test's transaction, one call at a time, so its rows still roll back (`nestTransactions` in `db.ts`). Without that, its `COMMIT` would end the test's transaction. A transaction that sets an isolation level or access mode, like the usage report's, cannot run on the singleton. `getSharedIsolatedTestDb()` is shared rather than per-suite because a `new PGlite()` per `describe`, times the `--rerun-each` passes, accumulated WASM workers on CI until `new PGlite()` hung. Its rows commit, so **callers must use unique rows or clear the tables they own between tests**.
 
@@ -49,11 +49,11 @@ The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file 
 
 | Field                   | Injected instead of                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------- |
-| `database`              | the real `db/client` singleton, imported lazily so tests/CI without `DATABASE_URL` can inject one |
-| `fetchFn`               | `globalThis.fetch` (which the preload booby-traps)                                                |
+| `database`              | the default client from `db/client.ts`, which connects on its first query                         |
+| `fetchFn`               | `globalThis.fetch`, which throws in tests unless explicitly restored                              |
 | `auth`                  | the real Better Auth instance (see `src/test-utils/mock-auth.ts`)                                 |
 | `waitlistEmailService`  | Resend sends from the waitlist routes                                                             |
-| `otpCooldownMs`         | the 15s per-email OTP cooldown; pass `0` to disable                                               |
+| `otpCooldownMs`         | the 15-second wait between sign-in codes for one address. Pass `0` to disable it                  |
 | `upstreamWsFactory`     | `globalThis.WebSocket` for the proxy's WS relay, keeping traffic in-process                       |
 | `proxyObservability`    | the Pino-backed recorder (proxy events deliberately skip PostHog)                                 |
 | `dnsLookup`             | `dns.promises.lookup` in the SSRF validator                                                       |
@@ -163,30 +163,42 @@ From the repo root:
 # Backend suite, 5s per-test timeout, randomized order
 bun run test:backend
 
-# The segregated WebSocket/Haystack suites (very long timeout)
+# Only the WebSocket and Haystack suites
 bun run test:backend:ws
 
-# Stability gate: the same suite five times. Unlike CI, this includes the
-# two WebSocket suites and keeps the 5s per-test timeout.
+# Five runs including WebSocket and Haystack, with the local 5s timeout
 bun run test:backend:5x
 
-# Replay one of main's backend-tests runs: its command, plus the seed printed at the
-# end of its log. The same seed only gives the same order over the same files, so it
-# needs CI's Postgres too: without TEST_POSTGRES_URL the Postgres suites skip and the
-# run holds different tests. The dev stack's Postgres works (port $POSTGRES_PORT, 5433).
-cd backend && TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
-  bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
-
 # A single file
-cd backend && bun test src/waitlist/routes.test.ts --timeout 5000
+(cd backend && bun test src/waitlist/routes.test.ts --timeout 5000)
 ```
 
-Never run a bare `bun test` from the repo root: it discovers every `*.test.*` file in the repo, so suites expecting services you have not started hang. Every `test*` script in `package.json` is scoped for that reason (`--cwd=src` for the frontend, `cd backend` here).
+Avoid bare `bun test` at the repo root. It can pick up suites with their own setup. Use the scoped commands above.
 
 ### In CI
 
-[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the backend suite in its `backend-tests` job, differently from local in three ways:
+On pull requests, [`backend-tests`](../../.github/workflows/ci.yml) runs the suite once and repeats the changed test files five times. On `main`, five runners each run the full suite in a random order. Release version bumps skip CI.
 
-- **No meaningful per-test timeout** (`--timeout 3600000`; `--timeout 0` hangs async tests in Bun). The 10-minute step cap is the real ceiling, so a test only slow under CI/PGlite contention does not fail spuriously.
-- **Repeated runs catch flakes.** A pull request runs the suite once and re-runs the test files it changed 5x; a push to `main`, other than a release's version bump, runs the whole suite five times in parallel, one randomized run per runner. A test that passes once but not five times is a failing test.
-- **`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` are excluded from that run**, and run once in the `backend-checks` job under a retry wrapper (up to 5 attempts). Both wait on same-process WebSocket close/message events that Bun drops or delays under load. The systematic causes (shared PGlite, missing event waits, over-strict close codes) are fixed; the residual drop is irreducible, so one run with retries self-heals while five consecutive failures still red CI. Keep new WebSocket e2e tests in those files, or they inherit the 5x exposure.
+When a PR changes at least two backend test files, Bun splits the repeats between two processes on the same runner. Each file runs five times in one process. The step waits for both processes and fails if either fails. Each process prints its seed before the tests start. Filter the log for `[1/2]` or `[2/2]` to follow one process.
+
+Bun defaults to five seconds per test. CI passes `--timeout 3600000` so the ten-minute limit on each step takes effect first. Setting `--timeout 0` can hang async tests.
+
+The `backend-checks` job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` separately. Bun can delay or drop WebSocket events when the client and server share a busy process. Keep new WebSocket E2E tests in those files. CI allows up to five attempts and fails if all five fail.
+
+To reproduce the first pass, replace `12345` with the seed at the end of that step. This command uses the development stack's PostgreSQL instance. Without `TEST_POSTGRES_URL`, Bun skips the PostgreSQL suites and the same seed gives a different order.
+
+```bash
+(
+  cd backend &&
+  TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
+    bun test --timeout 3600000 --randomize --seed=12345 \
+    $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+)
+```
+
+To repeat the backend tests changed in your branch, run this from the repository root. The script compares committed files with the branch point and picks a fresh seed for each process.
+
+```bash
+TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
+  RERUN_BASE="$(git merge-base origin/main HEAD)" bun scripts/rerun-changed-tests.ts backend
+```

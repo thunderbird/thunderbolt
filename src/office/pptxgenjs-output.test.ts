@@ -2,10 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, setDefaultTimeout } from 'bun:test'
 import { strFromU8, unzipSync } from 'fflate'
 import { runSandboxedScript } from './sandbox'
 import { loadTestSandboxRuntime } from './sandbox-test-runtime'
+
+// Starting a fresh sandbox and loading its libraries can exceed Bun's five-second limit.
+setDefaultTimeout(60_000)
 
 const runtime = await loadTestSandboxRuntime()
 

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { test, expect } from './test'
-import { collectPageErrors, loginViaOidc, logoutViaSidebar, openSidebarOnMobile } from './helpers'
+import { collectPageErrors, expectSignedOut, loginViaOidc, logoutViaSidebar, openLogoutDialog } from './helpers'
 
 test.describe('OIDC logout', () => {
   test.beforeEach(async ({ page }) => {
@@ -17,8 +17,6 @@ test.describe('OIDC logout', () => {
     await loginViaOidc(page)
     await logoutViaSidebar(page)
 
-    expect(page.url()).toContain('/signed-out')
-    await expect(page.getByRole('heading', { name: 'Signed Out' })).toBeVisible()
     await expect(page.getByText('You have been signed out')).toBeVisible()
   })
 
@@ -36,10 +34,7 @@ test.describe('OIDC logout', () => {
         await route.fulfill({ status: 500, json: { message: 'Injected sign-out failure' } })
       })
 
-      await openSidebarOnMobile(page)
-      await page.locator('[data-sidebar="footer"]').getByRole('button').first().click()
-      await page.getByText('Log out', { exact: true }).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = await openLogoutDialog(page)
       await dialog.getByText('Delete data from device', { exact: true }).click()
       await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
 
@@ -56,7 +51,7 @@ test.describe('OIDC logout', () => {
 
       await page.unroute(signOutRoute)
       await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
-      await expect(page.getByRole('heading', { name: 'Signed Out', exact: true })).toBeVisible()
+      await expectSignedOut(page)
       const signedOutSession = await page.request.get('http://localhost:8002/v1/api/auth/get-session')
       expect(signedOutSession.ok()).toBe(true)
       expect(await signedOutSession.json()).toBeNull()
@@ -68,22 +63,16 @@ test.describe('OIDC logout', () => {
     await loginViaOidc(page)
     await logoutViaSidebar(page)
 
-    // Click "Sign back in" — should trigger SSO flow and re-authenticate
     await page.getByRole('button', { name: 'Sign back in' }).click()
-
-    // Should end up back in the authenticated app
-    const textarea = page.locator('textarea')
-    await expect(textarea).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
   })
 
   test('does not auto-reauthenticate on the signed-out page', async ({ page }) => {
     await loginViaOidc(page)
     await logoutViaSidebar(page)
 
-    // Wait a moment to confirm no auto-redirect happens
+    // Give the identity provider time to redirect the browser if the app starts another sign-in.
     await page.waitForTimeout(3_000)
-
-    // Still on the signed-out page
     expect(page.url()).toContain('/signed-out')
     await expect(page.getByRole('heading', { name: 'Signed Out' })).toBeVisible()
   })

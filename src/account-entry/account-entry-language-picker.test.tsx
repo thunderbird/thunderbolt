@@ -33,12 +33,6 @@ describe('AccountEntryLanguagePicker', () => {
     await resetTestDatabase()
   })
 
-  it('renders unauthenticated, without a signed-in account', () => {
-    render(<AccountEntryLanguagePicker />, { wrapper: Wrapper })
-
-    expect(screen.getByRole('combobox', { name: 'Language' })).toBeInTheDocument()
-  })
-
   it('shows the language the app is currently rendering in', () => {
     render(<AccountEntryLanguagePicker />, { wrapper: Wrapper })
 

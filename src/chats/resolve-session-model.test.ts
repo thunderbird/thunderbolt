@@ -58,16 +58,8 @@ describe('resolveSessionModel', () => {
     expect(resolveSessionModel(hostedAgent, confidential, models).id).toBe(confidential.id)
   })
 
-  it('retains the available selected model', () => {
-    expect(resolveSessionModel(builtInAgent, confidential, models).id).toBe(confidential.id)
-  })
-
   it('falls to the first available model when the selected one is gone', () => {
     const gone = createMockModel({ id: 'gone' })
     expect(resolveSessionModel(builtInAgent, gone, [standard])).toBe(standard)
-  })
-
-  it('keeps the selection when nothing is available', () => {
-    expect(resolveSessionModel(builtInAgent, missingKey, [])).toBe(missingKey)
   })
 })

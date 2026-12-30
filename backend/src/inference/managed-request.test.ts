@@ -4,7 +4,7 @@
 
 import { createTestSettings } from '@/test-utils/settings'
 import type { LanguageModelUsage } from 'ai'
-import { describe, expect, it, mock } from 'bun:test'
+import { describe, expect, it, mock, spyOn } from 'bun:test'
 import type { Context } from 'elysia'
 import {
   admitManagedRequest,
@@ -178,7 +178,9 @@ describe('createUsageCallbacks', () => {
     const recordUsage = mock<typeof recordInferenceUsage>(async () => {
       throw failure
     })
+    using sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined)
     await recordLanguageModelUsage(createCallbacks(telemetry, recordUsage), usage(10))
+    expect(sleep.mock.calls).toEqual([[100], [500]])
     expect(recordUsage).toHaveBeenCalledTimes(3)
     expect(telemetry.onUsageError).toHaveBeenCalledTimes(1)
     expect(telemetry.onUsageError).toHaveBeenCalledWith(failure)
@@ -197,7 +199,9 @@ describe('createUsageCallbacks', () => {
     const releaseHold = mock<typeof releaseInferenceHold>(async () => {
       throw failure
     })
+    using sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined)
     await createCallbacks(telemetry, mock(), releaseHold).release()
+    expect(sleep.mock.calls).toEqual([[100], [500]])
     expect(releaseHold).toHaveBeenCalledTimes(3)
     expect(telemetry.onUsageError).toHaveBeenCalledWith(failure)
   })

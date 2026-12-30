@@ -36,42 +36,48 @@ const openPicker = async (page: Page) => {
     .click()
 }
 
-test('an admin adds an OpenAI-compatible connection, tests it, and sees only its last 4', async ({ page }) => {
-  const traffic = recordTraffic(page)
-  const name = uniqueName('Models')
-  await openPicker(page)
-  await page.getByRole('button', { name: 'OpenAI-compatible model provider' }).click()
-  await page.getByLabel('Name', { exact: true }).fill(name)
-  await page.getByLabel('Server URL').fill('http://localhost:9878/v1')
-  await page.getByLabel('API key (optional)').fill(providerKey)
+test(
+  'an admin adds an OpenAI-compatible connection, tests it, and sees only its last 4',
+  { tag: '@narrow' },
+  async ({ page }) => {
+    const traffic = recordTraffic(page)
+    const name = uniqueName('Models')
+    await openPicker(page)
+    await page.getByRole('button', { name: 'OpenAI-compatible model provider' }).click()
+    await page.getByLabel('Name', { exact: true }).fill(name)
+    await page.getByLabel('Server URL').fill('http://localhost:9878/v1')
+    await page.getByLabel('API key (optional)').fill(providerKey)
 
-  await page.getByRole('button', { name: 'Test connection' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Reached the server' })).toBeVisible()
+    await page.getByRole('button', { name: 'Test connection' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Reached the server' })).toBeVisible()
 
-  // Nothing listens on port 9: the test must fail, so the pass above means something.
-  await page.getByLabel('Server URL').fill('http://localhost:9/v1')
-  await page.getByRole('button', { name: 'Test connection' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Could not reach the server' })).toBeVisible()
+    // Port 9 has no server, so the second probe should fail.
+    await page.getByLabel('Server URL').fill('http://localhost:9/v1')
+    await page.getByRole('button', { name: 'Test connection' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Could not reach the server' })).toBeVisible()
 
-  await page.getByLabel('Server URL').fill('http://localhost:9878/v1')
-  await page.getByRole('button', { name: 'Save connection' }).click()
-  await expect(page.getByText('Key ending in ••••ABCD')).toBeVisible()
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
-  // A full navigation abandons a body still being read, so every one is read first.
-  await traffic.settled()
-  await page.goto('/admin/thunderbolt/connections')
-  await expect(page.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible()
+    await page.getByLabel('Server URL').fill('http://localhost:9878/v1')
+    await page.getByRole('button', { name: 'Save connection' }).click()
+    await expect(page.getByText('Key ending in ••••ABCD')).toBeVisible()
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+    // Navigating away interrupts pending response reads.
+    await traffic.settled()
+    await page.goto('/admin/thunderbolt/connections')
+    await expect(page.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible()
 
-  await traffic.settled()
-  const responses = await traffic.responses()
-  expect(responses.some(({ url }) => url.endsWith('/v1/admin/org-connections'))).toBe(true)
-  expect(
-    responses.filter(
-      (response) => response.unread && !mayGoUnread(response.url) && !isTooShortToHold(response, [providerKey]),
-    ),
-  ).toEqual([])
-  expect(responses.filter(({ headers, body }) => `${JSON.stringify(headers)}${body}`.includes(providerKey))).toEqual([])
-})
+    await traffic.settled()
+    const responses = await traffic.responses()
+    expect(responses.some(({ url }) => url.endsWith('/v1/admin/org-connections'))).toBe(true)
+    expect(
+      responses.filter(
+        (response) => response.unread && !mayGoUnread(response.url) && !isTooShortToHold(response, [providerKey]),
+      ),
+    ).toEqual([])
+    expect(responses.filter(({ headers, body }) => `${JSON.stringify(headers)}${body}`.includes(providerKey))).toEqual(
+      [],
+    )
+  },
+)
 
 test('a member uses an org MCP server through the proxy, never holding its key, until it is turned off', async ({
   page,
@@ -83,6 +89,8 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
   test.slow()
   // The fake really needs the bearer, so "Connected" below proves the backend added it.
   expect((await request.post(orgMcpServerUrl, { data: {} })).status()).toBe(401)
+  const wrongBearer = { authorization: 'Bearer wrong' }
+  expect((await request.post(orgMcpServerUrl, { data: {}, headers: wrongBearer })).status()).toBe(401)
 
   const name = uniqueName('Docs')
   await openPicker(page)
@@ -111,7 +119,7 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
     const member = await context.newPage()
     const traffic = recordTraffic(member)
     await signInByEmailCode(member, uniqueEmail())
-    // A full navigation abandons a body still being read, so every one is read first.
+    // Navigating away interrupts pending response reads.
     await traffic.settled()
     await member.goto('/settings/connections')
     const row = member.getByRole('button', { name: `Open ${name}`, exact: true })

@@ -106,18 +106,6 @@ describe('AgentDetail — custom agents', () => {
     expect(screen.getByText('wss://example.com/ws')).toBeInTheDocument()
   })
 
-  it('saves a renamed agent through onUpdate', async () => {
-    const onUpdate = mock(async () => {})
-    renderDetail(customAgent(), { onUpdate })
-
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed Agent' } })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    })
-
-    expect(onUpdate).toHaveBeenCalledWith({ name: 'Renamed Agent' })
-  })
-
   it('re-infers the transport when the endpoint is saved', async () => {
     const onUpdate = mock(async () => {})
     renderDetail(customAgent(), { onUpdate })

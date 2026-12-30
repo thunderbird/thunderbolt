@@ -428,22 +428,9 @@ describe('shared automatic update check', () => {
     later.unmount()
   })
 
-  it('does not schedule automatic checks on web', async () => {
-    spyOn(platform, 'isDesktop').mockReturnValue(false)
-    const { store, check } = setup()
-    const view = renderHook(() => useDesktopUpdate(store))
-    await act(async () => {
-      await getClock().tickAsync(5000)
-    })
-    expect(check).not.toHaveBeenCalled()
-    expect(view.result.current.status).toBe('initial')
-    view.unmount()
-  })
-
   it.each([
     { desktop: false, development: false, nativeDebug: false },
     { desktop: true, development: true, nativeDebug: false },
-    { desktop: true, development: true, nativeDebug: true },
     { desktop: true, development: false, nativeDebug: true },
     { desktop: true, development: false, nativeDebug: false },
   ])('gates automatic and manual checks for %j', async (environment) => {

@@ -462,13 +462,11 @@ describe('org model inference', () => {
 
   it('reports nothing for a member who stopped before the provider answered', async () => {
     const { model } = await createModel()
-    provider.state.mode = { kind: 'stall' }
+    const started = Promise.withResolvers<void>()
+    provider.state.mode = { kind: 'stall', onStart: started.resolve }
     const controller = new AbortController()
     const pending = chat(model.id, { signal: controller.signal })
-    const started = Date.now() + 1000
-    while (provider.calls.length === 0 && Date.now() < started) {
-      await new Promise((resolve) => setTimeout(resolve, 5))
-    }
+    await started.promise
     expect(provider.calls).toHaveLength(1)
     expect(await db.select().from(inferenceUsage)).toMatchObject([{ settled: false }])
     controller.abort()
@@ -477,10 +475,6 @@ describe('org model inference', () => {
     const outcome = response === null ? 'aborted' : ((await response.json()) as { error: { code: string } }).error.code
     expect(['aborted', 'ORG_MODEL_UPSTREAM_UNREACHABLE']).toContain(outcome)
     expect(capture).not.toHaveBeenCalled()
-    const deadline = Date.now() + 1000
-    while ((await db.select().from(inferenceUsage)).length > 0 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    }
     expect(await db.select().from(inferenceUsage)).toEqual([])
-  })
+  }, 15_000)
 })

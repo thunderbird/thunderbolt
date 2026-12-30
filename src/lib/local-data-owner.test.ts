@@ -57,7 +57,8 @@ const boot = async () => {
   const filename = await openLocalData()
   const database = new Database()
   await database.initialize({ type: 'bun-sqlite', path: join(dir, filename) })
-  await applySchema(database.db)
+  // Commit the file-backed schema once instead of syncing every table and index to disk.
+  await database.db.transaction(applySchema)
   open.push(database)
   return { db: database.db, filename }
 }
@@ -388,7 +389,7 @@ describe('local data owner', () => {
     spyOn(platform, 'hasOpfsFile').mockResolvedValue(true)
     const legacy = new Database()
     await legacy.initialize({ type: 'bun-sqlite', path: join(dir, platform.powerSyncDbFilename) })
-    await applySchema(legacy.db)
+    await legacy.db.transaction(applySchema)
     open.push(legacy)
     await storeSecrets(legacy.db)
     useLocalSettingsStore.setState({ cloudUrl: '', localMode: true, serverHasAuthenticated: false })

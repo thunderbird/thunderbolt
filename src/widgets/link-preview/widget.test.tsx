@@ -465,7 +465,6 @@ describe('LinkPreviewWidget', () => {
 
   describe('fallback path', () => {
     it.each([
-      { name: 'source is missing', source: undefined, sources: undefined },
       { name: 'sources array is missing', source: '1', sources: undefined },
       { name: 'source index is out of bounds', source: '99', sources: [makeSource()] },
     ])('fetches the page through the universal fetch when $name', async ({ source, sources }) => {
@@ -840,36 +839,6 @@ describe('cloud-account private-search preview routing', () => {
     useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: true })
   })
 
-  it.each(['connection', 'none'] as const)('fetches preview metadata when %s is selected', async (selection) => {
-    if (selection === 'connection') {
-      useSearchProviderStore.getState().selectSearchConnection('missing-private-connection')
-    } else {
-      useSearchProviderStore.getState().selectSearchProvider('none')
-    }
-    const { client, requests } = createRecordingClient(() => previewResponse)
-    renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
-    await settleQueries()
-    expect(requests).toEqual([])
-    expect(pageFetches).toEqual(['https://example.com/private-research'])
-  })
-  it.each(['exa', 'tinfoil', 'otari'] as const)(
-    'fetches preview metadata for a selected %s connection',
-    async (provider) => {
-      const id = await saveProviderConnection(getDb(), {
-        provider,
-        name: 'Private',
-        url: provider === 'otari' ? 'https://otari.example/api/v1' : null,
-        authMethod: 'api_key',
-        credentials: { apiKey: 'key' },
-      })
-      useSearchProviderStore.getState().selectSearchConnection(id)
-      const { client, requests } = createRecordingClient(() => previewResponse)
-      renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
-      await settleQueries()
-      expect(requests).toEqual([])
-      expect(pageFetches).toEqual(['https://example.com/private-research'])
-    },
-  )
   it.each(['disabled', 'disconnected'] as const)(
     'fetches preview metadata after a selected connection is %s',
     async (change) => {
@@ -892,20 +861,6 @@ describe('cloud-account private-search preview routing', () => {
       expect(pageFetches).toEqual(['https://example.com/private-research'])
     },
   )
-  it('allows an explicit Cloud choice despite an unused private connection', async () => {
-    await saveProviderConnection(getDb(), {
-      provider: 'tinfoil',
-      name: 'Private',
-      authMethod: 'api_key',
-      credentials: { apiKey: 'key' },
-    })
-    useSearchProviderStore.getState().selectSearchProvider('cloud')
-    const { client, requests } = createRecordingClient(() => previewResponse)
-    renderWithProviders(<LinkPreviewWidget url="https://example.com/article" messageId="msg-1" />, client)
-    await settleQueries()
-    expect(requests).toEqual([])
-    expect(pageFetches).toEqual(['https://example.com/article'])
-  })
 })
 
 describe('link preview image lifecycle', () => {

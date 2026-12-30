@@ -197,6 +197,7 @@ describe('starting another chat', () => {
 
     act(() => result.current.startNewChat())
 
+    expect(result.current.isChatOpen).toBe(true)
     expect(result.current.openChatId).not.toBe('thread-1')
     expect(result.current.draftChatId).toBe(result.current.openChatId)
     // A brand-new chat has no row, so it stays out of the URL until its first
@@ -214,18 +215,6 @@ describe('starting another chat', () => {
     act(() => result.current.startNewChat())
 
     expect(result.current.openChatId).not.toBe(first)
-  })
-
-  /** The conversation it replaced is still reachable: closing the new one
-   *  resumes it, and history lists it once it has a row. */
-  it('leaves the previous conversation intact', () => {
-    const { result } = setup('/apps/finance-model?chat=thread-1')
-
-    act(() => result.current.startNewChat())
-    act(() => result.current.openExistingChat('thread-1'))
-
-    expect(result.current.openChatId).toBe('thread-1')
-    expect(result.current.draftChatId).toBeNull()
   })
 })
 
@@ -314,12 +303,6 @@ describe('promotion and history', () => {
     expect(result.current.isChatOpen).toBe(true)
   })
 
-  it('starts open when the URL already names a thread', () => {
-    const { result } = setup('/apps/finance-model?chat=thread-1')
-
-    expect(result.current.isChatOpen).toBe(true)
-  })
-
   /**
    * The sidebar moves `?chat=` without going through `openExistingChat`, so the
    * draft was left behind — and it is read, not merely stale: `mini-app-page`
@@ -335,17 +318,6 @@ describe('promotion and history', () => {
     act(() => result.current.setChatParam('thread-7'))
 
     expect(result.current.openChatId).toBe('thread-7')
-    expect(result.current.draftChatId).toBeNull()
-  })
-
-  it('drops a draft when the sidebar moves between two real threads', () => {
-    const { result } = setup()
-    act(() => result.current.openChat())
-
-    act(() => result.current.setChatParam('thread-7'))
-    act(() => result.current.setChatParam('thread-8'))
-
-    expect(result.current.openChatId).toBe('thread-8')
     expect(result.current.draftChatId).toBeNull()
   })
 

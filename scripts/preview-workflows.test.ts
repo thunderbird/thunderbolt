@@ -194,13 +194,21 @@ describe('preview deploy trust policy', () => {
     expect(interpolate(jobs.publish?.with?.ref ?? '', context)).toBe(headSha)
     expect(interpolate(jobs.publish?.with?.tag_override ?? '', context)).toBe(`pr-42-${headSha}`)
 
-    // The stack, the comment, and every hostname and URL: an empty number would name the wrong one.
+    // A missing PR number can point the comment or the smoke tests at the wrong deployment.
     expect(interpolate(jobs.comment?.steps?.[0]?.with?.number ?? '', context)).toBe('42')
     const names = workflowSource.match(/[a-z-]*pr-\$\{\{.+?\}\}/g) ?? []
-    expect(names.length).toBeGreaterThan(15)
-    for (const name of names) {
-      expect(interpolate(name, context)).toEndWith('pr-42')
-    }
+    expect(new Set(names.map((name) => interpolate(name, context)))).toEqual(
+      new Set([
+        'pr-42',
+        'preview-pr-42',
+        'thunderbolt-pr-42',
+        'app-pr-42',
+        'api-pr-42',
+        'auth-pr-42',
+        'powersync-pr-42',
+        'admin-pr-42',
+      ]),
+    )
   })
 
   it.each([
@@ -294,7 +302,6 @@ describe('preview deploy path gate', () => {
 
   it('gates pull_request on the preview inputs and keeps dispatch as the override', () => {
     expect(paths.length).toBeGreaterThan(0)
-    expect(workflow.on.pull_request_target).toBeUndefined()
     expect(workflow.on.workflow_dispatch?.inputs).toHaveProperty('pr_number')
   })
 

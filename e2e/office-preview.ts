@@ -38,6 +38,7 @@ export const sendAttachment = async (
   await loginViaEmailCode(page)
   await chooseFakeModel(page)
   await page.locator('input[type="file"]').setInputFiles(file)
+  await expect(page.getByRole('button', { name: /^Remove / })).toBeVisible()
   const modelRequest = page.waitForRequest((request) => {
     const body = request.method() === 'POST' ? (request.postData() ?? '') : ''
     return body.includes(inJson(attachmentPrompt)) && body.includes(inJson(fileText))

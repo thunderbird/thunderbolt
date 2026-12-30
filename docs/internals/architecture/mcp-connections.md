@@ -23,10 +23,11 @@ server-side client for the operator's `AGENT_MCP_SERVERS` ([acp-agents.md](acp-a
 ### The proxy hop (`http` / `sse`)
 
 Remote MCP traffic uses the same routing policy as a BYOK LLM call: native HTTP by default on
-Tauri, the backend for non-loopback targets when Cloud Proxy is on, and always the backend on web.
+Tauri, the backend for non-loopback targets when Cloud Proxy is on, and always the backend on web,
+except in local mode, where requests go direct.
 Loopback servers always use native HTTP on Tauri desktop and mobile. There is no MCP-specific
-backend route. [`e2e/proxy-mcp.spec.ts`](../../../e2e/proxy-mcp.spec.ts) pins the JSON-RPC POST to `/v1/proxy`
-with the server URL in `X-Proxy-Target-Url`, never a per-server `/mcp-proxy/…` path.
+backend route: the JSON-RPC POST goes to `/v1/proxy` with the server URL in `X-Proxy-Target-Url`, never to a
+per-server `/mcp-proxy/…` path.
 
 - `createProxyFetch` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) wraps the SDK
   transport's `fetch` and picks the branch per call via `computeEffectiveProxyEnabled`: web always

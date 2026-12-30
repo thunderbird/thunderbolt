@@ -81,42 +81,46 @@ license-check).
 
 ## Test jobs repeat runs to catch flakes
 
-| Suite        | CI command                                                                   | Per-test timeout in CI         |
-| ------------ | ---------------------------------------------------------------------------- | ------------------------------ |
-| Frontend     | `bun run test:ci` (`RERUN_EACH` = 1 on PRs, 5 on `main`)                     | Disabled (`--timeout 3600000`) |
-| Docker       | `bun run test:docker` (same)                                                 | Disabled (`--timeout 3600000`) |
-| Office       | `bun run test:office:ci` (same)                                              | Disabled (`--timeout 3600000`) |
-| Backend      | `bun test … --randomize` once; on `main`, 5 parallel runs in `backend-tests` | Disabled (`--timeout 3600000`) |
-| `agent-core` | `bun run test:agent-core:5x`                                                 | 5s                             |
-| CLI          | `cd cli && bun run test:5x`                                                  | 5s                             |
-| QA scripts   | `bun run test:qa` once; on `main`, 5 parallel runs in `qa-tests`             | 5s                             |
-| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                                | Disabled (`--timeout 3600000`) |
+| Suite        | CI command                                           | CI timeout for each test |
+| ------------ | ---------------------------------------------------- | ------------------------ |
+| Frontend     | `bun run test:ci`                                    | 1 hour                   |
+| Docker       | `bun run test:docker`                                | 1 hour                   |
+| Office       | `bun run test:office:ci`                             | 1 hour                   |
+| Backend      | [`bun test`](../../../backend/docs/testing.md#in-ci) | 1 hour                   |
+| `agent-core` | `bun run test:agent-core:5x`                         | 5s                       |
+| CLI          | `cd cli && bun run test:5x`                          | 5s                       |
+| QA scripts   | `bun run test:qa`                                    | 20s                      |
+| Backend WS   | `bun run test:backend:ws` (up to five attempts)      | 1 hour                   |
 
-- On pull requests the frontend, Docker, Office, backend and QA suites run once, then
-  `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend|qa>` re-runs only the test files the
-  PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
-  was most of the critical path. Push to `main` still runs every suite 5x. The backend and QA suites do it as five
-  parallel `backend-tests` and `qa-tests` runs, each a randomized pass over the whole suite on its own runner.
-- `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
-  order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
-  one of `main`'s `backend-tests` or `qa-tests` runs: each is a separate process with its own seed, which `bun test`
-  prints at the end as `--seed=<n>`. For the backend, run that job's test command again with `--seed=<n>` added and
-  `TEST_POSTGRES_URL` pointing at a Postgres, as the job's is: without it the Postgres suites skip,
-  the run holds different tests and the seed no longer gives the job's order. The full command is in
-  [backend/docs/testing.md](../../../backend/docs/testing.md). A `qa-tests` run works the same way:
-  `QA_TEST_USER=qa-test bun run test:qa --seed=<n>`. Create that user first, as the job does; without
-  it the tests that run as a second user skip.
-- The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
-  5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
-  `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the
-  5-second timeout.
+On pull requests, CI runs the frontend, Docker, Office, backend and QA suites once. Then
+`bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend|qa>` runs just the changed test
+files five times. On `main`, CI runs all five suites five times. The backend and QA jobs each use
+five runners on `main`, with a separate random seed on each runner.
+
+For backend repeats, CI splits two or more files between two Bun processes on the same runner.
+Each process runs its files five times. The first pass still runs the whole suite in one process.
+
+Both the first pass and the repeats use four Bun workers for `src/` and `admin/` and three for Office.
+With `--parallel=<n> --no-isolate`, each worker reuses modules across files. The next free worker
+takes the next file, so a seed alone can't reproduce the exact order. To repeat these suites locally,
+run `bun run test:5x` and `bun run test:office:5x`.
+
+To reproduce a failure in the first backend or QA pass, replace `12345` with the seed at the end of that step.
+For the backend, use the [PostgreSQL test command](../../../backend/docs/testing.md#in-ci).
+For QA, create the second user as the job does and run
+`QA_TEST_USER=qa-test bun run test:qa --seed=12345`. Without those prerequisites Bun skips tests,
+which changes the order.
+
+The one-hour timeout lets the step or job end first. Bun can hang on async tests with `--timeout 0`.
+Each WebSocket attempt has five minutes, the backend test step has ten, and the frontend and Office
+jobs have 30. Locally, `bun run test` and `bun run test:backend` default to five seconds per test.
+An explicit timeout on a test applies both locally and in CI.
 
 ### Why the WebSocket suite is excluded
 
-`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` run once, in a retry action
-with up to five attempts: they wait on same-process WebSocket close and message events
-that Bun drops or delays under load. Five consecutive non-zero attempts still red the
-build.
+Bun can delay or drop WebSocket close and message events when the client and server share a busy
+process. The `backend-checks` job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts`
+separately and fails if all five attempts fail.
 
 ## One Bun version everywhere
 
@@ -215,15 +219,18 @@ Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, `cli/`, `crates
 `*.test.tsx`), Storybook stories, or `.github/` other than `e2e.yml` itself. Push to `main` is not gated, so a
 wrongly excluded path still reds there.
 
-**e2e sharding.** Three Playwright shards each upload a blob report (Playwright splits by test
-count, and two shards left the first one carrying most of the slow `consumer` specs); `e2e-report` merges
-them into one HTML artifact (14-day retention) on `main`, and on a pull request only when a shard fails
-or times out. For a green pull request, build it from the blob reports, kept for 7 days:
+**E2E jobs.** Three jobs split the `consumer` tests. A fourth runs SSO, onboarding, the version gate and
+artifact checks, then runs the org policy specs on their own. The fifth runs the other admin tests.
+Each job starts only the servers its projects need (see `projectPorts` in `playwright.config.ts`).
+The first job also checks that Playwright collects every spec.
+
+Each job uploads a blob report. On `main` and on pull requests with a failure or timeout, `e2e-report`
+merges them into one HTML artifact and keeps it for 14 days. For a green pull request, you can build
+the HTML report from the blobs within 7 days by running
 `gh run download <run-id> -p 'blob-report-*' -D blobs && mkdir all-blobs && mv blobs/*/*.zip all-blobs/ && bunx playwright merge-reports --reporter html all-blobs`.
-Failure screenshots upload per shard; a
-shard failure does not cancel its sibling. Each shard builds the four frontend variants
-into `dist-e2e/` and serves them with `vite preview`, which is what lets it run 3 browser
-workers (see [Testing](testing.md#what-the-config-spins-up)).
+Failure screenshots upload per job, and a failing job does not cancel the others. Frontends are built into
+`dist-e2e/` and served with `vite preview`, which is what lets a job run 3 browser workers (see
+[Testing](testing.md#what-the-config-spins-up)).
 
 ## The two bots that comment
 

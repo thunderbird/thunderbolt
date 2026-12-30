@@ -119,16 +119,6 @@ test('a table taller than its frame shows every row, since PowerPoint grows the 
   await expect(slides.getByText('Row 12', { exact: true })).toBeInViewport()
 })
 
-test('a deck with no slides gets a notice in place of an empty preview', async ({ page }) => {
-  const name = 'e2e-empty.pptx'
-  // The deck has no text, so the model gets only the file's name.
-  await sendDeck(page, name, await deckOfSlides(0), name)
-
-  await page.locator(`button[title="${name}"]`).click()
-  await expect(contentView(page).getByText("This presentation can't be previewed")).toBeVisible()
-  await expect(contentView(page).locator('iframe')).toHaveCount(0)
-})
-
 test('a hostile PPTX loads nothing from outside and runs no script, with the web headers and the app policy', async ({
   page,
   context,

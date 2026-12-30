@@ -339,14 +339,6 @@ describe('skills DAL', () => {
       expect((await getSkill(getDb(), task.id))?.pinnedOrder).toBe(0)
     })
 
-    it('pins and unpins', async () => {
-      const skill = await seed({ name: 'p' })
-      await setPinned(getDb(), skill.id, 0)
-      expect((await getSkill(getDb(), skill.id))?.pinnedOrder).toBe(0)
-      await setPinned(getDb(), skill.id, null)
-      expect((await getSkill(getDb(), skill.id))?.pinnedOrder).toBeNull()
-    })
-
     it(`rejects pinning the (${maxPinnedSkills}+1)th skill`, async () => {
       for (let i = 0; i < maxPinnedSkills; i++) {
         const s = await seed({ name: `pin-${i}` })

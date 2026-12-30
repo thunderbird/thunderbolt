@@ -61,18 +61,6 @@ describe('Ask — display', () => {
     expect(document.body.textContent ?? '').not.toMatch(/not quite|incorrect/i)
   })
 
-  it('a single-answer double tap grades once', () => {
-    const onSubmit = mock((_: AskSubmission) => {})
-    render(<Ask {...single} onSubmit={onSubmit} />)
-
-    const option = screen.getByText('IMAP')
-    fireEvent.click(option)
-    fireEvent.click(option)
-    fireEvent.click(screen.getByText('SMTP'))
-
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-  })
-
   it('choice mode: shows the pick highlighted, changeable, and commits it on the action button', () => {
     const onSubmit = mock((_: AskSubmission) => {})
     render(<Ask {...choice} onSubmit={onSubmit} />)

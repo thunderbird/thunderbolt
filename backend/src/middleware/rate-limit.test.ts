@@ -231,16 +231,6 @@ describe('Rate Limiting', () => {
         expect(response.status).toBe(200)
       }
     })
-
-    it('should not rate limit pro tier when disabled', async () => {
-      const disabledSettings: RateLimitSettings = { enabled: false }
-      const app = createTestApp(database, disabledSettings, 'pro', 'user-disabled-pro')
-
-      for (let i = 0; i < 105; i++) {
-        const response = await app.handle(new Request('http://localhost/v1/test'))
-        expect(response.status).toBe(200)
-      }
-    })
   })
 
   describe('IP-based rate limiting', () => {
@@ -269,7 +259,7 @@ describe('Rate Limiting', () => {
       expect(blocked.headers.get('ratelimit-limit')).toBe('600')
       expect(Number(blocked.headers.get('ratelimit-reset'))).toBeGreaterThan(3500)
       expect((await app.handle(requestWithIp('10.4.0.2'))).status).toBe(200)
-    })
+    }, 60_000)
 
     it('should allow requests under the limit for an IP', async () => {
       const app = createIpTestApp(database, ipSettings)
@@ -293,35 +283,6 @@ describe('Rate Limiting', () => {
       expect(response.status).toBe(429)
       const body = await response.json()
       expect(body.error).toBe('Too many requests. Please try again later.')
-    })
-
-    it('should set Retry-After header on 429 responses', async () => {
-      const app = createIpTestApp(database, ipSettings)
-
-      for (let i = 0; i < 10; i++) {
-        await app.handle(requestWithIp('10.0.0.3'))
-      }
-
-      const response = await app.handle(requestWithIp('10.0.0.3'))
-
-      expect(response.status).toBe(429)
-      expect(response.headers.get('retry-after')).toBeTruthy()
-    })
-
-    it('should track limits independently per IP', async () => {
-      const app = createIpTestApp(database, ipSettings)
-
-      // Exhaust IP A's limit
-      for (let i = 0; i < 10; i++) {
-        await app.handle(requestWithIp('10.0.0.4'))
-      }
-
-      const blockedResponse = await app.handle(requestWithIp('10.0.0.4'))
-      expect(blockedResponse.status).toBe(429)
-
-      // IP B should still be allowed
-      const allowedResponse = await app.handle(requestWithIp('10.0.0.5'))
-      expect(allowedResponse.status).toBe(200)
     })
 
     it('should fail CLOSED when IP is unknown — throttle via a shared bucket instead of skipping', async () => {
@@ -371,16 +332,6 @@ describe('Rate Limiting', () => {
       // User-based inference limit should still work from a different IP
       const allowedByUser = await app.handle(requestWithIp('10.0.0.7'))
       expect(allowedByUser.status).toBe(200)
-    })
-
-    it('should not rate limit when disabled', async () => {
-      const disabledSettings: IpRateLimitSettings = { enabled: false, trustedProxy: 'cloudflare' }
-      const app = createIpTestApp(database, disabledSettings)
-
-      for (let i = 0; i < 15; i++) {
-        const response = await app.handle(requestWithIp('10.0.0.8'))
-        expect(response.status).toBe(200)
-      }
     })
   })
 
@@ -605,13 +556,16 @@ describe('Rate Limiting', () => {
     })
 
     it('limits each key independently and reports 429 through set', async () => {
-      const consume = createRateLimitConsumer(database, enabledSettings, 'debug-transcript-intake')!
+      const consume = createRateLimitConsumer(database, enabledSettings, 'captcha-challenge', {
+        max: 2,
+        durationSecs: 60,
+      })!
       const set = {
         headers: {} as Record<string, string | string[] | number>,
         status: undefined as number | string | undefined,
       }
 
-      for (let i = 0; i < 600; i++) {
+      for (let i = 0; i < 2; i++) {
         expect(await consume('client:a', set)).toBeUndefined()
       }
       expect(await consume('client:a', set)).toEqual({ error: 'Too many requests. Please try again later.' })

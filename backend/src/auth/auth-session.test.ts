@@ -23,16 +23,31 @@ import {
 } from './ws-bearer-auth'
 import { encodeWsBearer } from '@shared/ws-bearer'
 
-// The production windows are 5s (poll) and 1s (cache). These keep their 5:1 ratio at two fifths of the length, so
-// the tests wait on real timers without spending seconds on each one and still leave room for a loaded runner.
-const guardTiming: WsSessionGuardTiming = { pollMs: 2_000, cacheMs: 400 }
+// Leave time for a second cache hit on busy runners. Tests trigger polls explicitly with `spyOnPolls`.
+const guardTiming: WsSessionGuardTiming = { pollMs: 60_000, cacheMs: 400 }
 const pastCacheMs = guardTiming.cacheMs + 20
-const justBeforeTickMs = guardTiming.pollMs - 320
-const pastTickMs = guardTiming.pollMs + 200
 
 type GuardAuth = Parameters<typeof createWsSessionGuard>[0]
 const createFastGuard = (auth: GuardAuth, header: string | null, reject: (code: number, reason: string) => void) =>
   createWsSessionGuard(auth, header, reject, guardTiming)
+
+/** Capture poll callbacks so tests can trigger them without waiting a minute. */
+const spyOnPolls = () => {
+  const spy = spyOn(globalThis, 'setInterval')
+  const calls = () =>
+    spy.mock.calls
+      .map(([poll, delay], index) => ({
+        poll: poll as () => void,
+        delay,
+        handle: spy.mock.results[index].value as ReturnType<typeof setInterval>,
+      }))
+      .filter(({ delay }) => delay === guardTiming.pollMs)
+  return {
+    callbacks: () => calls().map(({ poll }) => poll),
+    handles: () => calls().map(({ handle }) => handle),
+    restore: () => spy.mockRestore(),
+  }
+}
 
 describe('authoritative session lookup', () => {
   it('keeps the production timing at a 5s poll and a 1s cache', () => {
@@ -213,24 +228,28 @@ describe('authoritative session lookup', () => {
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, live.userId))
     const header = `thunderbolt.bearer.${encodeWsBearer(revoked.token)}`
     const closes: number[] = []
+    const polls = spyOnPolls()
     const first = createFastGuard(auth, header, (code) => closes.push(code))
     const second = createFastGuard(auth, header, (code) => closes.push(code))
     const other = createFastGuard(auth, `thunderbolt.bearer.${encodeWsBearer(live.token)}`, () => {})
     try {
+      expect(polls.callbacks()).toHaveLength(2) // One poll per bearer, at pollMs.
       expect(await first.authorize()).toMatchObject({ ok: true })
       expect(await second.authorize()).toMatchObject({ ok: true })
       expect(await other.authorize()).toMatchObject({ ok: true })
-      await Bun.sleep(justBeforeTickMs)
-      expect(await first.check()).toBe(true) // Refresh the cache just before the timer tick.
+      await Bun.sleep(pastCacheMs)
+      expect(await first.check()).toBe(true) // Refresh the cache just before the poll.
       await db.delete(session).where(eq(session.id, revoked.sessionId))
       expect(await first.check()).toBe(true) // The short success window is intentional.
-      const deadline = Date.now() + guardTiming.pollMs * 2.2
+      polls.callbacks()[0]()
+      const deadline = Date.now() + 1_000
       while (closes.length < 2 && Date.now() < deadline) {
-        await Bun.sleep(50)
+        await Bun.sleep(5)
       }
       expect(closes).toEqual([wsCloseUnauthorized, wsCloseUnauthorized])
       expect(await other.check()).toBe(true)
     } finally {
+      polls.restore()
       first.stop()
       second.stop()
       other.stop()
@@ -250,24 +269,26 @@ describe('authoritative session lookup', () => {
       return revoked ? null : { user: { id: 'test-user', isAnonymous: false }, session: {} }
     })
     const closes: number[] = []
+    const polls = spyOnPolls()
     const guard = createFastGuard(fakeAuth, `thunderbolt.bearer.${encodeWsBearer('test-token')}`, (code) =>
       closes.push(code),
     )
     try {
       expect(await guard.authorize()).toMatchObject({ ok: true })
-      await Bun.sleep(justBeforeTickMs)
+      await Bun.sleep(pastCacheMs)
       const frameCheck = guard.check()
-      await Bun.sleep(guardTiming.pollMs / 4)
+      polls.callbacks()[0]()
       revoked = true
       gate.resolve()
       await frameCheck
-      const deadline = Date.now() + guardTiming.pollMs * 1.2
+      const deadline = Date.now() + 1_000
       while (closes.length === 0 && Date.now() < deadline) {
-        await Bun.sleep(50)
+        await Bun.sleep(5)
       }
       expect(calls).toHaveLength(3)
       expect(closes).toEqual([wsCloseUnauthorized])
     } finally {
+      polls.restore()
       gate.resolve()
       guard.stop()
     }
@@ -277,19 +298,29 @@ describe('authoritative session lookup', () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
     const header = `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`
-    const first = createFastGuard(auth, header, () => {})
-    expect(await first.authorize()).toMatchObject({ ok: true })
-    first.stop()
-    await db.delete(session).where(eq(session.id, seeded.sessionId))
-    const later = createFastGuard(auth, header, () => {})
+    const polls = spyOnPolls()
+    const clearSpy = spyOn(globalThis, 'clearInterval')
     try {
-      expect(await later.authorize()).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
+      const first = createFastGuard(auth, header, () => {})
+      expect(await first.authorize()).toMatchObject({ ok: true })
+      first.stop()
+      await db.delete(session).where(eq(session.id, seeded.sessionId))
+      const later = createFastGuard(auth, header, () => {})
+      try {
+        expect(await later.authorize()).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
+      } finally {
+        later.stop()
+      }
+      const handles = polls.handles()
+      expect(handles).toHaveLength(2)
+      const cleared = clearSpy.mock.calls.map(([handle]) => handle)
+      for (const handle of handles) {
+        expect(cleared).toContain(handle) // Neither stopped guard keeps polling.
+      }
     } finally {
-      later.stop()
+      clearSpy.mockRestore()
+      polls.restore()
     }
-    queries.length = 0
-    await Bun.sleep(pastTickMs)
-    expect(queries).toHaveLength(0) // Neither stopped guard keeps polling.
   })
 
   it('keeps live sockets open when a new handshake cannot reach the database', async () => {

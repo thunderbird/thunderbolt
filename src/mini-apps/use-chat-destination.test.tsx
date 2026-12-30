@@ -67,12 +67,6 @@ describe('useChatDestination', () => {
     expect(result.current('thread-1', null)).toBe('/chats/thread-1')
   })
 
-  it('sends a chat with no app to the chat route', () => {
-    const { result } = setup()
-
-    expect(result.current('thread-1')).toBe('/chats/thread-1')
-  })
-
   /**
    * The registry arrives over the network, and while it is in flight an app
    * looks exactly like one that was deregistered. Falling back is the safe

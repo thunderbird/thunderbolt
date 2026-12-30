@@ -361,8 +361,8 @@ describe('automationsToSkills', () => {
   it('skips already-soft-deleted automations', async () => {
     await getDb().insert(promptsTable).values({
       id: 'aut-deleted',
-      title: null,
-      prompt: null,
+      title: 'Deleted',
+      prompt: 'Should stay deleted',
       modelId: null,
       deletedAt: '2025-01-01T00:00:00.000Z',
       defaultHash: null,

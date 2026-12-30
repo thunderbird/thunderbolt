@@ -31,6 +31,15 @@ test('a pinned widget skill can be reordered', async ({ page }) => {
   await page.mouse.move(x, searchRow.y + 2, { steps: 12 })
   await page.mouse.up()
   await expect(rows).toHaveText(['Weather', 'Search', 'Research'])
+  // dnd-kit stops every click at the document until 50ms after a drop, so wait until a click gets through.
+  await page.waitForFunction(() => {
+    const received: Event[] = []
+    const receive = (event: Event) => received.push(event)
+    document.body.addEventListener('click', receive)
+    document.body.dispatchEvent(new MouseEvent('click'))
+    document.body.removeEventListener('click', receive)
+    return received.length > 0
+  })
 
   // On a phone the list sits in a drawer with no close button, so Escape dismisses it.
   await (mobile

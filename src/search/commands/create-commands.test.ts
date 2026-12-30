@@ -38,10 +38,4 @@ describe('buildCreateCommands', () => {
     expect(agent.to).toBe('/settings/agents')
     expect(agent.state).toEqual({ agentsAction: JSON.stringify({ type: 'create' }) })
   })
-
-  it('titles each command "Create <Entity>"', () => {
-    expect(byId(buildCreateCommands(i18n), 'create-model')?.title).toBe('Create Model')
-    expect(byId(buildCreateCommands(i18n), 'create-skill')?.title).toBe('Create Skill')
-    expect(byId(buildCreateCommands(i18n), 'create-agent')?.title).toBe('Create Agent')
-  })
 })

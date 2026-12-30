@@ -13,10 +13,6 @@ import { basename } from 'node:path'
 import { identityPath } from './paths.ts'
 
 describe('identityPath', () => {
-  it('resolves acp and mcp to distinct files', () => {
-    expect(identityPath('acp')).not.toBe(identityPath('mcp'))
-  })
-
   it('keeps the legacy `identity` basename for acp (pairing continuity)', () => {
     expect(basename(identityPath('acp'))).toBe('identity')
   })

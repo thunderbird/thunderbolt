@@ -3,27 +3,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { deTest, expect, test, type Page, type Request, type Route } from './test'
-import { collectPageErrors, loginViaOidc, openSidebarOnMobile } from './helpers'
+import { collectPageErrors, loginViaOidc, logoutViaSidebar } from './helpers'
 
-/**
- * The language picker, asserted on intercepted `X-App-Language`
- * request headers rather than translated UI copy.
- *
- * Every bug this file guards against was a cross-boundary timing bug the unit
- * suite cannot see by construction (see oidc-localization.spec.ts's header):
- * settings hydration publishing `en` over the boot-seeded locale and destroying
- * its localStorage mirror, the schema fallback making an unset setting
- * indistinguishable from an explicit English choice, and a stale mirror
- * surviving a data wipe into the next identity. The races live in the reload
- * and fresh-context sequences, so that is what these tests drive.
- *
- * Where a test has to operate German UI (everything after a switch to Deutsch),
- * it goes through catalog copy deliberately — the same convention as
- * oidc-localization.spec.ts's `Lokalisierung` assertion. The coupled strings
- * are collected in `de` below so a catalog change breaks one constant, not
- * selectors scattered across the file.
- */
-
+// Check the language the server receives on the first request, after a reload and after sign-out.
+// The picker can show the right language even when a request used a stale setting.
 const oidcVitePort = 1421
 const oidcBackendPort = 8002
 const oidcOrigin = `http://localhost:${oidcVitePort}`
@@ -32,8 +15,9 @@ const backendOrigin = `http://localhost:${oidcBackendPort}`
 /** localStorage key of the boot-time locale mirror (src/i18n/active-locale.ts). */
 const mirrorKey = 'thunderbolt_locale'
 
-/** The German catalog copy these tests drive the UI through. */
+/** German labels shown after the language switch. */
 const de = {
+  accountMenu: 'Kontomenü',
   language: 'Sprache',
   localization: 'Lokalisierung',
   modifiedItem: 'Geändertes Element',
@@ -50,11 +34,7 @@ const collectRequests = (page: Page): Request[] => {
   return requests
 }
 
-/**
- * The `x-app-language` header of every captured backend request, in request
- * order. Requests torn down before their headers could be read (e.g. cancelled
- * by a reload) are skipped rather than failing the poll that wraps this.
- */
+/** Read language headers in request order. A reload can cancel a request before its headers arrive. */
 const appLanguageHeaders = async (requests: Request[]): Promise<string[]> => {
   const headers: string[] = []
   for (const request of requests) {
@@ -81,11 +61,7 @@ const readAppLanguage = async (request: Request): Promise<string | null> => {
   }
 }
 
-/**
- * Every captured backend request as `time method path x-app-language`, one per
- * line. Passed as the message of the header assertions so a failure shows which
- * request carried the wrong tag; the CI traces keep no network records.
- */
+/** Show which request carried the wrong language when a header assertion fails. */
 const describeBackendRequests = async (requests: Request[]): Promise<string> => {
   const lines = await Promise.all(
     requests
@@ -99,11 +75,14 @@ const describeBackendRequests = async (requests: Request[]): Promise<string> => 
   return `backend requests:\n${lines.join('\n')}`
 }
 
-/**
- * Fulfill an intercepted cross-origin backend request with CORS headers echoed
- * the way the real backend answers them, so the browser exposes the response to
- * app code (same shape as min-version-gate.spec.ts). Preflights get a 204.
- */
+/** Check every language header, including requests sent before the settings finish loading. */
+const expectRequestLanguage = async (requests: Request[], language: string) => {
+  await expect.poll(async () => (await appLanguageHeaders(requests)).length, { timeout: 30_000 }).toBeGreaterThan(0)
+  const languages = new Set(await appLanguageHeaders(requests))
+  expect([...languages], await describeBackendRequests(requests)).toEqual([language])
+}
+
+/** Echo the requested headers so the browser accepts the mock response. */
 const fulfillWithCors = (route: Route): Promise<void> => {
   const req = route.request()
   const cors = {
@@ -118,14 +97,7 @@ const fulfillWithCors = (route: Route): Promise<void> => {
   return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: '[]' })
 }
 
-/**
- * Type into the Location search on /settings/preferences and return the
- * `X-App-Language` its backend request carried. This is the one in-app action
- * that reliably issues a backend request without a reload, which is exactly
- * what "the header flipped mid-session" needs. The request is intercepted with
- * an empty result set, so no geocoding upstream is involved — the header is
- * the subject, not the response.
- */
+/** Check the language on a request that needs neither a reload nor a live geocoding service. */
 const languageHeaderOfLocationSearch = async (page: Page, query: string): Promise<string | null> => {
   const captured = new Promise<string | null>((resolve) => {
     void page.route('**/v1/locations*', async (route) => {
@@ -151,18 +123,11 @@ const openLocalizationSettings = async (page: Page) => {
   await expect(page.getByTestId('language')).toBeVisible({ timeout: 30_000 })
 }
 
-/**
- * Pick Deutsch and wait for both halves of the change: the catalog chunk
- * rendering (the synchronous publish) and the label reporting itself modified
- * (the asynchronous settings write landing — the watched query has re-emitted).
- * Reloading before the second signal would race the write and boot from a
- * mirror whose backing row doesn't exist yet.
- */
+/** The labels change before the database write finishes. Wait for the modified marker before reloading. */
 const pickGerman = async (page: Page) => {
   await page.getByTestId('language').click()
   await page.getByRole('option', { name: 'Deutsch' }).click()
-  // The Select hands focus back to its trigger after its close animation;
-  // anything opened before then gets that focus pulled out from under it.
+  // The closing picker can take focus from the next control.
   await expect(page.getByTestId('language')).toBeFocused()
   await expect(page.getByText(de.localization)).toBeVisible()
   await expect(page.locator(`label[aria-label="${de.modifiedItem}"]`).filter({ hasText: de.language })).toBeVisible()
@@ -182,7 +147,6 @@ test.describe('language picker — X-App-Language', () => {
     await pickGerman(page)
 
     expect(await languageHeaderOfLocationSearch(page, 'Berlin')).toBe('de')
-    // Mirrored for the next boot — this is what the reload test below leans on.
     expect(await page.evaluate((key) => localStorage.getItem(key), mirrorKey)).toBe('de')
 
     expect(errors).toEqual([])
@@ -196,16 +160,8 @@ test.describe('language picker — X-App-Language', () => {
     const requests = collectRequests(page)
     await page.reload()
     await expect(page.getByText(de.localization)).toBeVisible({ timeout: 30_000 })
-    await expect.poll(async () => (await appLanguageHeaders(requests)).length, { timeout: 30_000 }).toBeGreaterThan(0)
-
-    // Settings hydration used to publish `en` over the boot-seeded locale, so
-    // requests that beat hydration carried the wrong tag and the mirror was
-    // destroyed again on every load. Not one request may announce
-    // English — first of all not the first.
-    const headers = await appLanguageHeaders(requests)
-    const requestLog = await describeBackendRequests(requests)
-    expect(headers[0], requestLog).toBe('de')
-    expect(headers, requestLog).not.toContain('en')
+    // Loading settings used to overwrite the saved language with English during startup.
+    await expectRequestLanguage(requests, 'de')
   })
 
   test('resetting to auto returns the header to the negotiated language', async ({ page }) => {
@@ -216,9 +172,7 @@ test.describe('language picker — X-App-Language', () => {
     await page.locator(`label[aria-label="${de.modifiedItem}"]`).filter({ hasText: de.language }).click()
     await page.getByRole('button', { name: de.resetToDefault }).click()
 
-    // en-US negotiates back to English: catalog copy flips and the row reads as
-    // a default again (the dropdown itself has no "auto" option — the reset
-    // affordance is the only way back, which is exactly why it gets coverage).
+    // Reset restores the browser language and clears the modified marker.
     await expect(page.getByText('Localization')).toBeVisible()
     await expect(page.locator('label[aria-label="Default setting"]').filter({ hasText: 'Language' })).toBeVisible()
 
@@ -226,43 +180,21 @@ test.describe('language picker — X-App-Language', () => {
   })
 
   test('signing out with a data wipe clears the language mirror', async ({ page }) => {
+    // Each sign-in can take 30 seconds. The wipe also rebuilds the local database.
+    test.setTimeout(120_000)
     await loginViaOidc(page)
     await openLocalizationSettings(page)
     await pickGerman(page)
     expect(await page.evaluate((key) => localStorage.getItem(key), mirrorKey)).toBe('de')
 
-    // Log out from the chat layout's sidebar (mirrors helpers.logoutViaSidebar,
-    // driven through the German catalog because the UI is German by now). The
-    // account popover can close under a re-render right after the language
-    // switch, detaching the menu item mid-click — so the open-and-click pair
-    // retries as a unit until the item takes the click.
-    await page.goto('/')
-    const accountTrigger = page.locator('[data-sidebar="footer"]').getByRole('button').first()
-    const logOutItem = page.getByText(de.logOut, { exact: true })
-    await expect(async () => {
-      await openSidebarOnMobile(page)
-      if (!(await logOutItem.isVisible())) {
-        await accountTrigger.click({ timeout: 2_000 })
-      }
-      await logOutItem.click({ timeout: 2_000 })
-    }).toPass({ timeout: 20_000 })
-    await page.getByText(de.deleteDataFromDevice).click()
-    await page.getByRole('button', { name: de.logOut }).click()
+    await logoutViaSidebar(page, 'delete', de)
 
-    // The wipe drops the mirror and republishes the negotiated locale, so the
-    // signed-out page already renders in English (a stale mirror used
-    // to boot the next identity in the previous account's language). The key
-    // itself reappears at once — publishing the renegotiated locale re-mirrors
-    // it — so the assertion is on the value: the browser's language, not the
-    // wiped account's German.
-    await expect(page.getByRole('heading', { name: 'Signed Out' })).toBeVisible({ timeout: 10_000 })
+    // After the wipe, the signed-out page saves the browser's language under the same key.
     expect(await page.evaluate((key) => localStorage.getItem(key), mirrorKey)).toBe('en')
 
-    // And the next session negotiates from the browser, not from leftovers.
     const requests = collectRequests(page)
     await loginViaOidc(page)
-    await expect.poll(async () => (await appLanguageHeaders(requests)).length, { timeout: 30_000 }).toBeGreaterThan(0)
-    expect(await appLanguageHeaders(requests), await describeBackendRequests(requests)).not.toContain('de')
+    await expectRequestLanguage(requests, 'en')
   })
 })
 
@@ -275,19 +207,10 @@ deTest.describe('language picker — fresh non-English browser, no stored settin
     await openLocalizationSettings(page)
     await expect(page.getByText(de.localization)).toBeVisible()
 
-    await expect.poll(async () => (await appLanguageHeaders(requests)).length, { timeout: 30_000 }).toBeGreaterThan(0)
+    // An unset language used to send the schema default, English, before the first settings write.
+    await expectRequestLanguage(requests, 'de')
 
-    // The `language` setting ships as null and the schema fallback reads as
-    // `en`; treating that fallback as an explicit choice used to publish
-    // English between hydration and the async seed write. From the
-    // very first request, negotiation must already have won.
-    const headers = await appLanguageHeaders(requests)
-    const requestLog = await describeBackendRequests(requests)
-    expect(headers[0], requestLog).toBe('de')
-    expect(headers, requestLog).not.toContain('en')
-
-    // Negotiation seeded, but did not fake an edit: the trigger shows Deutsch
-    // while the row still reads as a default (seeding writes `recomputeHash`).
+    // The browser language counts as the default until the user edits it.
     await expect(page.getByTestId('language')).toHaveText('Deutsch')
     await expect(
       page.locator(`label[aria-label="${de.defaultSetting}"]`).filter({ hasText: de.language }),

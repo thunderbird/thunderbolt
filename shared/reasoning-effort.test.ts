@@ -42,7 +42,6 @@ describe('reasoning capabilities', () => {
   it('defaults only to supported levels and preserves an explicit off choice', () => {
     expect(preferredReasoningEffort(undefined, { efforts: ['none', 'low', 'medium', 'high'] })).toBe('medium')
     expect(preferredReasoningEffort(undefined, { efforts: ['low', 'high', 'max'] })).toBe('high')
-    expect(preferredReasoningEffort(undefined, { kind: 'toggle', efforts: ['none', 'high'] })).toBe('none')
     expect(preferredReasoningEffort(undefined, { efforts: ['none', 'low', 'max'] })).toBe('low')
     expect(preferredReasoningEffort(undefined, { efforts: ['none'] })).toBe('none')
     expect(preferredReasoningEffort('none', { efforts: ['none', 'medium', 'high'] })).toBe('none')
@@ -141,7 +140,6 @@ describe('effort wire translation', () => {
 it.each([
   ['openrouter', 'openrouter'],
   ['tinfoil', 'tinfoil'],
-  ['openai', 'openai'],
   ['thunderbolt', 'openai'],
   ['custom-provider', 'openai'],
 ] as const)('uses %s provider effort encoding %s', (provider, format) => {

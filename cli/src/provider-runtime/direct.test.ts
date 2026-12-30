@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { AgentHarness } from '@earendil-works/pi-agent-core'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { SharedModel } from '../../../shared/models.ts'
 import { formatTurnError } from '../ui/render.ts'
@@ -407,18 +406,5 @@ describe('createManagedDirectBinding — no fallback or replay', () => {
 
     expect(message.stopReason).toBe('error')
     expect(requests).toBe(1)
-  })
-
-  test('exposes no-op attach and dispose lifecycle hooks because usage is backend-accounted', async () => {
-    const binding = await createManagedDirectBinding({
-      supportsImages: true,
-      credential: patCredential(),
-      model: futureDirectModel,
-      observeResponse: async () => {},
-    })
-
-    const detach = binding.attach({} as AgentHarness)
-    expect(detach()).toBeUndefined()
-    await expect(binding.dispose()).resolves.toBeUndefined()
   })
 })

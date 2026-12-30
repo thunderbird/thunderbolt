@@ -80,7 +80,8 @@ describe('org models', () => {
       outputNanoUsdPerToken: 2n,
     })
 
-  const events = (action: string) => db.select().from(auditEvent).where(eq(auditEvent.action, action))
+  const events = (action: string) =>
+    db.select().from(auditEvent).where(eq(auditEvent.action, action)).orderBy(auditEvent.occurredAt)
 
   it('adds a batch, skipping a repeat in it and a model the connection already has', async () => {
     const connection = await createConnection()
@@ -373,15 +374,6 @@ describe('org models', () => {
         deletedAt: null,
         maxOutputTokens: 128_000,
       })
-    })
-
-    it('restores a seeded Tinfoil row picked from its catalog', async () => {
-      await seedManagedModels(db)
-      const tinfoil = await tinfoilConnection()
-      const [target] = await db.select().from(orgModel).where(eq(orgModel.providerConnectionId, tinfoil.id))
-      await deleteOrgModel(db, { id: target.id, actorId })
-      const [restored] = await add(tinfoil.id, [{ model: target.model ?? '', name: 'x' }])
-      expect(restored).toMatchObject({ id: target.id, name: target.name, enabled: true })
     })
   })
 
@@ -800,18 +792,7 @@ describe('org models', () => {
       expect(await resolve('opus-5-5', true, false, 'x'.repeat(300))).toMatchObject({ state: 'ready' })
     })
 
-    it('resolves the seeded Opus row by its header whatever id the body carries', async () => {
-      await seedManagedModels(db)
-      for (const wire of ['opus-5-5', 'claude-opus-5-5']) {
-        expect(await resolve(wire, true, false, opusId)).toMatchObject({
-          state: 'ready',
-          row: { id: opusId },
-          identity: { provider: 'anthropic', model: 'claude-opus-5-5' },
-        })
-      }
-    })
-
-    it('lets the header win over a row that shares the body upstream id, and orders the rest deterministically', async () => {
+    it('lets the header win over a row that shares the body upstream id, and picks the oldest without it', async () => {
       const first = await createConnection('First')
       const second = await createConnection('Second')
       const [older] = await add(first.id, [{ model: 'gpt-x', name: 'Older' }])
@@ -821,7 +802,6 @@ describe('org models', () => {
         .set({ createdAt: new Date('2020-01-01T00:00:00Z') })
         .where(eq(orgModel.id, older.id))
       expect(await resolve('gpt-x', true, false, newer.id)).toMatchObject({ row: { id: newer.id } })
-      expect(await resolve('gpt-x')).toMatchObject({ row: { id: older.id } })
       expect(await resolve('gpt-x')).toMatchObject({ row: { id: older.id } })
     })
 

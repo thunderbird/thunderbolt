@@ -202,7 +202,6 @@ describe('probeOrgAgent', () => {
     'an object that is not JSON-RPC': () => [JSON.stringify({ hello: 'world' })],
     'a response to an id it was not sent': () => [JSON.stringify({ jsonrpc: '2.0', id: 99, result: {} })],
     'a response with a null error': (request) => [JSON.stringify({ jsonrpc: '2.0', id: request.id, error: null })],
-    'a response with neither result nor error': (request) => [JSON.stringify({ jsonrpc: '2.0', id: request.id })],
     'more than 64 frames': (request) => [...Array.from({ length: 65 }, () => notification()), validReply(request)],
   }
 

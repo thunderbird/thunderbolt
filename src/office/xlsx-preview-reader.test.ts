@@ -382,10 +382,7 @@ describe('the spreadsheet preview reader', () => {
     expect(() => openPreviewWorkbook(excelize, bytes).rows(0, 0, 1)).toThrow()
   })
 
-  it('refuses a workbook that unzips past the ceiling, and a file that is not a workbook', () => {
-    const bytes = styled
-
-    expect(() => openPreviewWorkbook(excelize, bytes, { ...xlsxPreviewLimits, unzipBytes: 1024 })).toThrow()
+  it('refuses a file that is not a workbook', () => {
     expect(() => openPreviewWorkbook(excelize, new TextEncoder().encode('not a zip'))).toThrow()
   })
 
@@ -395,7 +392,7 @@ describe('the spreadsheet preview reader', () => {
     const bomb = withDeclaredSize(zipSync(parts), 'xl/media/hidden.bin', 1024)
 
     expect(() => openPreviewWorkbook(excelize, bomb)).toThrow('unpacks to more than it declares')
-  })
+  }, 60_000)
 
   it('treats a zip past the byte limit as a workbook too large', () => {
     expect(() => openPreviewWorkbook(excelize, styled, { ...xlsxPreviewLimits, unzipBytes: 1024 })).toThrow(

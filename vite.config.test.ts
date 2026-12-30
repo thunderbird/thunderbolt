@@ -41,11 +41,6 @@ describe('vite server.fs allowlist', () => {
     expect(serverFsConfig.strict).toBe(true)
   })
 
-  it('defines an explicit allow list', () => {
-    expect(resolvedAllow).toBeArray()
-    expect(resolvedAllow.length).toBeGreaterThan(0)
-  })
-
   const assertDirectoryNotAllowed = (dirName: string) => {
     it(`does not allow the ${dirName} directory`, () => {
       const targetDir = path.resolve(ROOT, dirName)

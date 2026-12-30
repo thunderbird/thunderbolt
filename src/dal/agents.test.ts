@@ -141,19 +141,6 @@ describe('agents DAL', () => {
       expect(row?.transport).toBe('iroh')
       expect(row?.url).toBe(nodeId)
     })
-
-    it('defaults enabled = 1 when omitted', async () => {
-      await createAgent(getDb(), {
-        id: 'agent-default',
-        name: 'Defaults',
-        type: 'remote-acp',
-        transport: 'websocket',
-        url: 'wss://example.test/acp',
-        userId: 'u1',
-      })
-      const row = await getDb().select().from(agentsTable).get()
-      expect(row?.enabled).toBe(1)
-    })
   })
 
   describe('updateAgent', () => {
@@ -513,11 +500,6 @@ describe('agents DAL', () => {
     it('returns just built-in when no system or customs', () => {
       const result = composeAllAgents([], [])
       expect(result).toEqual([builtInAgent])
-    })
-
-    it('includes built-in when includeBuiltIn is true', () => {
-      const result = composeAllAgents([systemAgent('sys-a', 'Alpha System')], [], { includeBuiltIn: true })
-      expect(result.map((a) => a.id)).toEqual([builtInAgent.id, 'sys-a'])
     })
 
     it('omits built-in entirely when includeBuiltIn is false', () => {

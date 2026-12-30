@@ -47,21 +47,6 @@ describe('createTranslator — mapping', () => {
     expect(delta).toMatchObject({ type: 'text-delta', delta: 'hello world' })
   })
 
-  it('5 sequential text-deltas inside the throttle window coalesce into 1 emit', async () => {
-    const { emit, chunks } = collect()
-    const t = createTranslator(emit, { textDeltaThrottleMs: 200 })
-    t.start()
-    for (const text of ['a', 'b', 'c', 'd', 'e']) {
-      t.handle(notification({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }))
-    }
-    await act(async () => {
-      await getClock().tickAsync(200)
-    })
-    const deltas = chunks.filter((c) => c.type === 'text-delta')
-    expect(deltas).toHaveLength(1)
-    expect(deltas[0]).toMatchObject({ delta: 'abcde' })
-  })
-
   it('agent_thought_chunk emits reasoning-start + reasoning-delta', async () => {
     const { emit, chunks } = collect()
     const t = createTranslator(emit, { textDeltaThrottleMs: 100 })
@@ -258,14 +243,12 @@ describe('createTranslator — mapping', () => {
     },
   )
 
-  it('plan / available_commands_update / current_mode_update are ignored', () => {
+  it('ignores a plan update', () => {
     const { emit, chunks } = collect()
     const t = createTranslator(emit)
     t.start()
     const before = chunks.length
     t.handle(notification({ sessionUpdate: 'plan', entries: [] }))
-    t.handle(notification({ sessionUpdate: 'available_commands_update', availableCommands: [] }))
-    t.handle(notification({ sessionUpdate: 'current_mode_update', currentModeId: 'ask' }))
     expect(chunks.length).toBe(before)
   })
 

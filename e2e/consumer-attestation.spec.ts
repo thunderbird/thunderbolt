@@ -44,7 +44,6 @@ for (const viewport of [
       await expect(modal.getByRole('heading')).toHaveCount(1)
       await expect(modal.getByRole('heading', { name: 'Verification failed' }).locator('svg')).toBeVisible()
       await expect(selector).toHaveAttribute('aria-expanded', 'false')
-      await expect(modal.getByRole('heading', { name: 'Verification failed' })).toBeVisible()
       await expect(modal.getByText('Connection details', { exact: true })).toHaveCount(0)
       await expect(modal.getByText(/Connected tools and external services/)).toBeVisible()
       expect(attestationRequests).toBe(requestsAfterPrewarm)

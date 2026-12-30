@@ -7,7 +7,7 @@ import {
   adminTest as test,
   choosePanelAction,
   joinWaitlist,
-  requestEmailCodeSignInPastCooldown,
+  requestEmailCodeSignIn,
   searchMembers,
   seedClaimedDomain,
 } from './admin/helpers'
@@ -69,7 +69,7 @@ test('a request from the waitlist is approved from its row, and the person then 
 
   // A claimed domain is admitted only through its IdP, so drop the claim: the approval then admits them.
   await domain.release()
-  const signIn = await requestEmailCodeSignInPastCooldown(request, email)
+  const signIn = await requestEmailCodeSignIn(request, email)
   expect(signIn.ok(), `sign-in answered ${signIn.status()}`).toBe(true)
   const { user } = (await signIn.json()) as { user: { id: string } }
   const member = await adminApi.request<AdminMember>('GET', `admin/members/${user.id}`)
@@ -96,24 +96,25 @@ test("a request is approved from its panel's menu, and a reload resets the filte
   await expect(requestRow(page, another)).toHaveCount(0)
 })
 
-test('a request is removed from the panel menu, leaves the list and stays gone on reload', async ({
-  page,
-  request,
-}) => {
-  const email = waitlistEmail()
-  await joinWaitlist(request, email)
-  await openWaitlist(page, email)
+test(
+  'a request is removed from the panel menu, leaves the list and stays gone on reload',
+  { tag: '@narrow' },
+  async ({ page, request }) => {
+    const email = waitlistEmail()
+    await joinWaitlist(request, email)
+    await openWaitlist(page, email)
 
-  await requestRow(page, email).click()
-  await choosePanelAction(page, 'Remove')
-  const dialog = page.getByRole('alertdialog')
-  await expect(dialog).toContainText(`Remove ${email} from the waitlist?`)
-  await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  await expect(requestRow(page, email)).toHaveCount(0)
+    await requestRow(page, email).click()
+    await choosePanelAction(page, 'Remove')
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog).toContainText(`Remove ${email} from the waitlist?`)
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(requestRow(page, email)).toHaveCount(0)
 
-  await page.reload()
-  await openWaitlist(page, email)
-  await expect(page.getByText('No matching members.')).toBeVisible()
-  await expect(requestRow(page, email)).toHaveCount(0)
-})
+    await page.reload()
+    await openWaitlist(page, email)
+    await expect(page.getByText('No matching members.')).toBeVisible()
+    await expect(requestRow(page, email)).toHaveCount(0)
+  },
+)

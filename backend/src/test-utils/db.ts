@@ -53,6 +53,7 @@ const nestTransactions = (client: PGlite) => {
 class TestDbManager {
   private client: PGlite | null = null
   private db: typeof DbType | null = null
+  private migratedCopy: Blob | null = null
   private initialized = false
 
   /**
@@ -69,8 +70,15 @@ class TestDbManager {
     const migrationsFolder = resolve(import.meta.dir, '../../drizzle')
     await migrate(this.db, { migrationsFolder })
     await ensureImplicitOrganization(this.db)
+    this.migratedCopy = await this.client.dumpDataDir('none')
     nestTransactions(this.client)
     this.initialized = true
+  }
+
+  /** The data directory as the migrations left it, before any test wrote to it. */
+  async getMigratedCopy() {
+    await this.initialize()
+    return this.migratedCopy!
   }
 
   /** Close the PGlite instance to release WASM resources and allow clean process exit */
@@ -79,6 +87,7 @@ class TestDbManager {
       await this.client.close()
       this.client = null
       this.db = null
+      this.migratedCopy = null
       this.initialized = false
     }
   }
@@ -127,6 +136,8 @@ export type IsolatedTestDb = {
 /**
  * Create a fully ISOLATED PGlite-backed test DB: its own WASM runtime and its
  * own connection, NOT the shared BEGIN/ROLLBACK singleton (`createTestDb`).
+ * It loads a copy of the database the preload migrated, because running every
+ * migration again can take longer than a hook's 5 s limit.
  *
  * Prefer `getSharedIsolatedTestDb()` for test suites. Constructing one PGlite
  * per `--rerun-each` pass accumulates WASM runtimes until initialization stalls.
@@ -136,14 +147,11 @@ export type IsolatedTestDb = {
  * `--rerun-each` (see test-setup.ts).
  */
 export const createIsolatedTestDb = async (): Promise<IsolatedTestDb> => {
-  const client = new PGlite()
-  const db = drizzle({ client, schema })
-  const migrationsFolder = resolve(import.meta.dir, '../../drizzle')
-  await migrate(db, { migrationsFolder })
-  await ensureImplicitOrganization(db)
+  const client = new PGlite({ loadDataDir: await testDbManager.getMigratedCopy() })
+  await client.waitReady
   return {
     client,
-    db,
+    db: drizzle({ client, schema }),
     close: async () => {
       if (!client.closed) {
         await client.close()

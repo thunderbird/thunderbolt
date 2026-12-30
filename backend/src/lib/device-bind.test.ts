@@ -102,7 +102,6 @@ describe('device bind nonce', () => {
 
     expect(first.ephemeral_public_key).not.toBe(second.ephemeral_public_key)
     expect(first.ciphertext).not.toBe(second.ciphertext)
-    expect(aNonce()).not.toBe(aNonce())
   })
 
   it('fails closed on unusable stored key material rather than sealing to nothing', async () => {

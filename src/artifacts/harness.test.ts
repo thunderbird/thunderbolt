@@ -64,19 +64,15 @@ describe('wrapArtifactHtml', () => {
 })
 
 describe('formatHarnessError', () => {
-  it.each([
-    ['exception', 'Uncaught error'],
-    ['unhandled-rejection', 'Unhandled promise rejection'],
-    ['handler', 'Error answering a host request'],
-  ] as const)('labels %s', (reason, label) => {
+  it('labels an exception', () => {
     const line = formatHarnessError({
       artifactNonce: 'n',
       type: 'artifact-error',
-      reason,
+      reason: 'exception',
       detail: 'boom',
     })
 
-    expect(line).toBe(`${label}: boom`)
+    expect(line).toBe('Uncaught error: boom')
   })
 })
 

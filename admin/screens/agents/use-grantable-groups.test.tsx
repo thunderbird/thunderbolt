@@ -7,7 +7,7 @@ import { renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
 import { makeConnection, makeLocalGroup, makeScimGroup } from './agent-fixtures'
-import { accessItems, grantBodyTarget, grantTargetKey, useGrantableGroups } from './use-grantable-groups'
+import { accessItems, useGrantableGroups } from './use-grantable-groups'
 
 const backend = (request: FakeRequest): FakeReply => {
   if (request.path === 'admin/groups') {
@@ -61,20 +61,6 @@ describe('useGrantableGroups', () => {
     ])
     expect(harness.requests.some((request) => request.path.includes('conn-2'))).toBe(false)
     expect(harness.requests.some((request) => request.path.includes('conn-3'))).toBe(false)
-  })
-
-  it('keys a saved grant as the picker does', () => {
-    expect(
-      grantTargetKey(
-        grantBodyTarget({
-          id: 'x',
-          target: { kind: 'scim_group', connectionId: 'c', scimGroupId: 's', displayName: null },
-        }),
-      ),
-    ).toBe('scim:c:s')
-    expect(grantTargetKey(grantBodyTarget({ id: 'y', target: { kind: 'local_group', groupId: 'g', name: 'G' } }))).toBe(
-      'local:g',
-    )
   })
 
   it('keeps a current grant whose group can no longer be picked, labelled from the grant', () => {

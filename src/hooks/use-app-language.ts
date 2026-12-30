@@ -41,7 +41,7 @@ import { useSettings } from './use-settings'
 export const useAppLanguage = () => {
   const posthog = usePostHogClient()
   const { language } = useSettings({ language: sourceLocale as string })
-  const { rawSetting, isModified, isLoading, isSaving, setValue } = language
+  const { rawSetting, isModified, isLoading, setValue } = language
 
   // The raw stored value, not the hook's schema-defaulted one: the setting ships
   // as null, and reading it as `en` would be indistinguishable from an explicit
@@ -54,14 +54,16 @@ export const useAppLanguage = () => {
 
   const activeLocale = resolveLocale(settingValue, getBrowserLanguages())
 
-  const canSeed = !isLoading && !isSaving && !isModified && settingValue === null
+  // Checking `isSaving` here would retry every failed write in a loop.
+  const canSeed = !isLoading && !isModified && settingValue === null
 
   // `useEffectEvent` keeps the unstable `setValue` out of the deps so the
   // effect fires only on the `canSeed` transition, not on every render.
   const seedFromBrowser = useEffectEvent(() => {
     const inferred = resolveLocale(null, getBrowserLanguages())
     if (inferred !== sourceLocale) {
-      void setValue(inferred, { recomputeHash: true })
+      // Signing out can close the database before this write finishes.
+      setValue(inferred, { recomputeHash: true }).catch((error) => console.error('Failed to seed the language', error))
     }
   })
 

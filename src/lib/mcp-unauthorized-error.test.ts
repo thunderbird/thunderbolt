@@ -87,11 +87,6 @@ describe('isUnauthorizedError', () => {
       expected: false,
     },
     {
-      name: 'request-from-closed-client MCPClientError is NOT needs-auth',
-      err: mcpError('Attempted to send a request from a closed client'),
-      expected: false,
-    },
-    {
       name: 'a 403 (insufficient scope) is NOT a 401',
       err: transportError('Streamable HTTP error', 403, 'forbidden'),
       expected: false,

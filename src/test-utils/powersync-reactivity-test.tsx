@@ -36,7 +36,11 @@ export const waitForElement = async (getElement: () => HTMLElement | null, timeo
       await clock.tickAsync(10)
     })
   }
-  return getElement()!
+  const element = getElement()
+  if (!element) {
+    throw new Error(`Element did not appear within ${timeoutMs} ms`)
+  }
+  return element
 }
 
 type RenderWithReactivityOptions = RenderOptions & {

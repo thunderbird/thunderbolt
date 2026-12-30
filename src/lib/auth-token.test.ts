@@ -143,13 +143,6 @@ describe('auth-token', () => {
         cloudUrl: useLocalSettingsStore.getState().cloudUrl,
       })
     })
-
-    it('persists token until cleared', () => {
-      setAuthToken('persisted-token')
-      expect(getAuthToken()).toBe('persisted-token')
-      clearAuthToken()
-      expect(getAuthToken()).toBeNull()
-    })
   })
 
   describe('clearAuthToken', () => {
@@ -170,10 +163,6 @@ describe('auth-token', () => {
   })
 
   describe('getUserCacheSecret', () => {
-    it('returns 64-char hex', () => {
-      expect(getUserCacheSecret()).toMatch(/^[0-9a-f]{64}$/)
-    })
-
     it('returns the same secret across calls', () => {
       expect(getUserCacheSecret()).toBe(getUserCacheSecret())
     })

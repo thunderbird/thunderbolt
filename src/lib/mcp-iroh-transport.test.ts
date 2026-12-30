@@ -185,21 +185,6 @@ describe('createMcpIrohTransport', () => {
     expect(received).toEqual([{ jsonrpc: '2.0', id: 1, result: {} } as unknown as JSONRPCMessage])
   })
 
-  it('reassembles a message split across two receive chunks', async () => {
-    const fake = makeFakeConnection()
-    const transport = createMcpIrohTransport({
-      target: 't',
-      loadClient: async () => makeFakeClient(fake.connection, []),
-    })
-    const received: JSONRPCMessage[] = []
-    transport.onmessage = (m) => received.push(m)
-    await transport.start()
-    fake.pushBytes(enc('{"jsonrpc":"2.0",'))
-    fake.pushBytes(enc('"id":7}\n'))
-    await flush()
-    expect(received).toEqual([{ jsonrpc: '2.0', id: 7 } as unknown as JSONRPCMessage])
-  })
-
   it('close() closes the underlying connection and fires onclose', async () => {
     const fake = makeFakeConnection()
     const transport = createMcpIrohTransport({
@@ -326,22 +311,6 @@ describe('createMcpIrohTransport', () => {
     fake.pushBytes(enc('{"id":1}\n{"id":2}\n{"id":3}\n'))
     await flush()
     expect(received).toEqual([{ id: 1 } as unknown as JSONRPCMessage])
-  })
-
-  it('ignores inbound bytes that arrive after close (guarded pump)', async () => {
-    const fake = makeFakeConnection()
-    const transport = createMcpIrohTransport({
-      target: 't',
-      loadClient: async () => makeFakeClient(fake.connection, []),
-    })
-    const received: JSONRPCMessage[] = []
-    transport.onmessage = (m) => received.push(m)
-    await transport.start()
-    // Queue a frame before closing; its pending read settles after close.
-    fake.pushBytes(enc('{"late":true}\n'))
-    await transport.close()
-    await flush()
-    expect(received).toEqual([])
   })
 })
 

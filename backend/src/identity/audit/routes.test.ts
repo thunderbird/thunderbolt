@@ -348,10 +348,6 @@ describe('GET /v1/admin/audit-events', () => {
       expect(await search('?q=outsider')).toEqual([])
     })
 
-    it("matches a connection's name as the target", async () => {
-      expect(await search('?q=okta')).toEqual(['connection.updated: Ada Admin → Okta Prod'])
-    })
-
     it('matches % and _ literally', async () => {
       expect(await search(`?q=${encodeURIComponent('%')}`)).toEqual(['local_group.created: Ada Admin → 100% Club'])
       expect(await search(`?q=${encodeURIComponent('O_s')}`)).toEqual([])

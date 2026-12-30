@@ -46,18 +46,6 @@ const customAgent: Agent = {
 const noop = () => {}
 
 describe('agentProvenanceLine', () => {
-  it('labels the built-in agent as built into the app', () => {
-    expect(agentProvenanceLine(i18n, builtInAgent)).toBe('Your agent · built into the app')
-  })
-
-  it('labels system agents as always available', () => {
-    expect(agentProvenanceLine(i18n, systemAgent)).toBe('System agent · always available')
-  })
-
-  it('labels custom agents with the endpoint host', () => {
-    expect(agentProvenanceLine(i18n, customAgent)).toBe('Connected agent · my.example.com')
-  })
-
   it('falls back to a generic label for non-URL (iroh) targets', () => {
     // iroh targets are bare base32 NodeIds / tickets, not parseable URLs.
     expect(agentProvenanceLine(i18n, { ...customAgent, transport: 'iroh', url: 'a'.repeat(52) })).toBe(

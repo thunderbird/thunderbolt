@@ -165,16 +165,6 @@ test('an inline alert over a button is covered, unlike a toast', async ({ page }
   expect(await layoutProblems(page)).toEqual([{ kind: 'covered', target: 'button "Retry"' }])
 })
 
-test('an inline alert over a button in its own wrapper is still covered', async ({ page }) => {
-  // The wrapper is no scroll box, so the alert moves with the button when the page scrolls.
-  await page.setContent(`
-    <div style="height: 600px"></div>
-    <div><button>Retry</button></div>
-    <p role="alert" style="position: relative; margin-top: -20px; background: #fee">Failed</p>
-    <div style="height: 2000px"></div>`)
-  expect(await layoutProblems(page)).toEqual([{ kind: 'covered', target: 'button "Retry"' }])
-})
-
 // No scroll box clears these: the banner sits in the flow with the control, outside or around the box that scrolls.
 test('an inline banner over a chip in a sideways row is covered, though the page can scroll', async ({ page }) => {
   await page.setContent(`

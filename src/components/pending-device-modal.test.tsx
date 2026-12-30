@@ -11,7 +11,7 @@ import { createMockHttpClient } from '@/test-utils/http-client'
 import { HttpClientProvider } from '@/contexts/http-client-context'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
 import type { ReactNode } from 'react'
@@ -35,6 +35,7 @@ import {
 } from '@/crypto'
 import { createDeviceApprovalFingerprint } from '@/crypto/device-approval-fingerprint'
 import { setCachedSession, clearCachedSession } from '@/lib/session-cache'
+import * as encryption from '@/services/encryption'
 import { approvalCodeAttemptsKey } from '@/components/approve-device/approval-code-attempts'
 
 const currentDeviceId = uuidv7()
@@ -407,7 +408,7 @@ describe('PendingDeviceModal', () => {
     expect(requests.filter((path) => path === '/devices/me/envelope')).toHaveLength(1)
   })
 
-  it('opens deny confirmation dialog on Deny click', async () => {
+  it('keeps the deny confirmation accessible when the list of pending devices refreshes', async () => {
     const db = getDb()
 
     await db.insert(devicesTable).values([
@@ -423,7 +424,7 @@ describe('PendingDeviceModal', () => {
       },
     ])
 
-    renderWithReactivity(<PendingDeviceModal />, {
+    const { triggerChange } = renderWithReactivity(<PendingDeviceModal />, {
       tables: ['devices'],
       wrapper: HttpClientWrapper,
     })
@@ -432,44 +433,81 @@ describe('PendingDeviceModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
 
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
+    for (const approvalPending of [0, 1]) {
+      await act(async () => {
+        await db.update(devicesTable).set({ approvalPending }).where(eq(devicesTable.id, pendingDeviceId1))
+        triggerChange(['devices'])
+        await getClock().runAllAsync()
+      })
+    }
 
-    expect(screen.getByText('Deny this device?')).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'This will deny the device access to your encrypted data. The device will need to set up sync again.',
-      ),
-    ).toBeInTheDocument()
+    const confirmation = screen.getByRole('alertdialog', { name: 'Deny this device?' })
+    expect(confirmation).toHaveAccessibleDescription(
+      'This will deny the device access to your encrypted data. The device will need to set up sync again.',
+    )
+    expect(screen.queryByText('New device waiting')).toBeNull()
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    expect(cancel).toHaveFocus()
+    fireEvent.click(cancel)
+    expect(await waitForElement(() => screen.queryByRole('dialog'))).toHaveTextContent('My Phone')
   })
 
-  it('does not render modal when sync is disabled', async () => {
-    useLocalSettingsStore.setState({ syncEnabled: false })
-    const db = getDb()
+  it.each(['retry', 'cancel'])(
+    'ignores Escape while denying a device and lets the user %s after an error',
+    async (action) => {
+      const db = getDb()
+      const pending = { userId: 'user-1', trusted: 0, approvalPending: 1 }
+      await db.insert(devicesTable).values([
+        { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
+        { ...pending, id: pendingDeviceId1, name: 'Phone', createdAt: '2026-01-01T00:00:00Z' },
+      ])
+      const denial = Promise.withResolvers<void>()
+      const deny = spyOn(encryption, 'denyDeviceWithProof')
+        .mockReturnValueOnce(denial.promise)
+        .mockResolvedValue(undefined)
+      try {
+        const { triggerChange } = renderWithReactivity(<PendingDeviceModal />, {
+          tables: ['devices'],
+          wrapper: HttpClientWrapper,
+        })
+        await waitForElement(() => screen.queryByText('Phone'))
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        const confirmation = screen.getByRole('alertdialog')
+        fireEvent.click(within(confirmation).getByRole('button', { name: 'Deny' }))
+        fireEvent.keyDown(confirmation, { key: 'Escape' })
+        await waitForElement(() => screen.queryByText('Denying…'))
+        await act(async () => {
+          await db.insert(devicesTable).values({
+            ...pending,
+            id: uuidv7(),
+            name: 'Tablet',
+            createdAt: '2026-01-02T00:00:00Z',
+          })
+          triggerChange(['devices'])
+          await getClock().runAllAsync()
+        })
 
-    await db.insert(devicesTable).values([
-      { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
-      {
-        id: pendingDeviceId1,
-        userId: 'user-1',
-        name: 'My Phone',
-        trusted: 0,
-        approvalPending: 1,
-        publicKey: 'pk-1',
-        mlkemPublicKey: 'mlkem-pk-1',
-      },
-    ])
+        fireEvent.keyDown(confirmation, { key: 'Escape' })
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        await act(async () => {
+          denial.reject(new Error('Unable to deny this device'))
+          await getClock().runAllAsync()
+        })
+        expect(screen.getByRole('alert')).toHaveTextContent('Unable to deny this device')
 
-    renderWithReactivity(<PendingDeviceModal />, {
-      tables: ['devices'],
-      wrapper: HttpClientWrapper,
-    })
-
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    expect(screen.queryByText('New device waiting')).not.toBeInTheDocument()
-  })
+        if (action === 'retry') {
+          fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        } else {
+          fireEvent.keyDown(confirmation, { key: 'Escape' })
+        }
+        await waitForElement(() => screen.queryByText('Tablet'))
+        expect(deny).toHaveBeenCalledTimes(action === 'retry' ? 2 : 1)
+        expect(deny).toHaveBeenLastCalledWith(expect.anything(), pendingDeviceId1)
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        expect(within(screen.getByRole('alertdialog')).queryByRole('alert')).toBeNull()
+      } finally {
+        deny.mockRestore()
+      }
+    },
+  )
 })

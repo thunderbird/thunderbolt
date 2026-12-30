@@ -71,12 +71,11 @@ exit 0
 }
 
 test('verify-run hands verify.ts the app, the fp from the result name and the original app, then stops its log stream', () => {
-  const bin = mkdtempSync(join(work, 'bin-'))
+  const { bin, env, pids } = fakeLogStream(1)
   const args = join(bin, 'bun-args')
-  writeFileSync(join(bin, 'xcrun'), "#!/bin/bash\necho 'Filtering the log data'\nsleep 3\n")
   // Exits 3, an inconclusive verdict, which the workflow tells apart from a failure.
   writeFileSync(join(bin, 'bun'), `#!/bin/bash\nprintf '%s\\n' "$@" "$QA_WEBVIEW_LOG" > '${args}'\nexit 3\n`)
-  for (const tool of ['xcrun', 'bun']) chmodSync(join(bin, tool), 0o755)
+  chmodSync(join(bin, 'bun'), 0o755)
   const result = join(work, 'out', 'ab12cd34.ios.verify.json')
   const proc = Bun.spawnSync(
     [
@@ -91,7 +90,7 @@ test('verify-run hands verify.ts the app, the fp from the result name and the or
       result,
       '/apps/original.app',
     ],
-    { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, QA_BACKEND_LOG: '/dev/null' } },
+    { env: { ...env, QA_BACKEND_LOG: '/dev/null' } },
   )
   expect(proc.stderr.toString()).toBe('')
   expect(proc.exitCode).toBe(3)
@@ -104,35 +103,30 @@ test('verify-run hands verify.ts the app, the fp from the result name and the or
     '/apps/original.app',
     result,
   ])
-  expect(Bun.spawnSync(['pgrep', '-f', `${bin}/xcrun`]).stdout.toString()).toBe('')
+  expect(pids()).toHaveLength(1)
+  expect(running(pids()[0])).toBe(false)
   // The stream's log stays beside the result, which the workflow uploads, so a dead stream shows.
   const webviewLog = join(work, 'out', 'ab12cd34.ios.verify.webview.log')
   expect(passed.at(-1)).toBe(webviewLog)
   expect(readFileSync(webviewLog, 'utf8')).toContain('Filtering the log data')
 })
 
-// The pipeline's failure before the patched app runs, so the workflow must read it as inconclusive, and every other
-// `die` (2) as a failure.
 test('verify-run exits with the inconclusive code when the iOS stream never attaches, before verify.ts runs', () => {
-  const bin = mkdtempSync(join(work, 'bin-'))
+  const { bin, env, pids } = fakeLogStream(0)
   const ran = join(bin, 'bun-ran')
-  writeFileSync(join(bin, 'xcrun'), '#!/bin/bash\nexec /bin/sleep 30\n')
   writeFileSync(join(bin, 'bun'), `#!/bin/bash\ntouch '${ran}'\n`)
-  // The first call stamps the stream's start, every later one is long past its budget; the waits do not wait.
-  const clock = join(bin, 'clock')
-  writeFileSync(join(bin, 'date'), `#!/bin/bash\n[ -f '${clock}' ] && echo 1000 || { touch '${clock}'; echo 0; }\n`)
-  writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n')
-  for (const tool of ['xcrun', 'bun', 'date', 'sleep']) chmodSync(join(bin, tool), 0o755)
+  chmodSync(join(bin, 'bun'), 0o755)
   const result = join(work, 'never', 'ab12cd34.ios.json')
   const args = ['verify-run', 'ios', 'UDID-1', '/apps/patched.app', 'qa-out/s/repro/1.yaml', 's', result]
   const proc = Bun.spawnSync(['bash', native, ...args], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, QA_BACKEND_LOG: '/dev/null' },
+    env: { ...env, QA_BACKEND_LOG: '/dev/null' },
   })
 
   expect(proc.stderr.toString()).toContain('the log stream never attached')
   expect(proc.exitCode).toBe(3)
   expect(existsSync(ran)).toBe(false)
-  expect(Bun.spawnSync(['pgrep', '-f', `${bin}/xcrun`]).stdout.toString()).toBe('')
+  expect(pids()).toHaveLength(2)
+  expect(pids().some(running)).toBe(false)
 })
 
 test('device android waits for /sdcard, pushes each fixture alone and only warns when a push is refused', () => {
@@ -342,9 +336,11 @@ exit 0
     },
   })
   Bun.spawnSync(['kill', `-${signal}`, readFileSync(join(dir, 'qa-emulator.pid'), 'utf8').trim()])
-  // The watcher writes the status once the emulator has ended.
+  // The watcher writes the status once the emulator has ended, and a core dump can delay that by seconds.
   const status = join(dir, 'qa-emulator-1.status')
-  for (let tries = 0; tries < 100 && !existsSync(status); tries++) Bun.sleepSync(20)
+  for (let tries = 0; tries < 500 && !existsSync(status); tries++) {
+    Bun.sleepSync(20)
+  }
   return {
     proc,
     args: readFileSync(join(dir, 'emulator-args'), 'utf8'),
@@ -373,14 +369,11 @@ test('device android boots on the first free console port and never takes anothe
   expect(args).toStartWith('-avd qa-android -port 5558 ')
 })
 
-test.each([
-  ['SEGV', 11],
-  ['KILL', 9],
-])('the status file of a boot whose emulator gets SIG%s records that signal', (signal, number) => {
-  const { proc, status } = bootBeside('emulator-5554', [], signal)
+test('the status file of a boot records the signal that killed its emulator', () => {
+  const { proc, status } = bootBeside('emulator-5554', [], 'SEGV')
 
   expect(proc.exitCode).toBe(0)
-  expect(status).toBe(`was killed by signal ${number} (SIG${signal})\n`)
+  expect(status).toBe('was killed by signal 11 (SIGSEGV)\n')
 })
 
 test("device-lost prints adb's state, how the emulator ended and the numbers of the latest boot's crash lines", () => {
@@ -690,15 +683,13 @@ test('a QA build reaches the backend and fake Google on the ports it is configur
 })
 
 /**
- * `xcrun` fakes the log stream: it records its pid and prints the header on launch `headerOn` (0 means never). `sleep`
- * returns at once and is counted, so the 60 s and 120 s budgets are counted, not waited. The streams' own idle wait
- * uses /bin/sleep. `date` starts at the time a test sets and moves 1 s per 5 counted sleeps, as the real clock would.
+ * Print the header on launch `headerOn` (zero means never). Five simulated sleeps advance the clock by one second.
+ * The process keeps its PID when it switches to /bin/sleep, so the tests can check that it stops.
  */
 const fakeLogStream = (headerOn: number, attachAfterSleeps = 0) => {
   const bin = mkdtempSync(join(work, 'bin-'))
   const pids = join(bin, 'pids')
   const sleeps = join(bin, 'sleeps')
-  // The header waits for that many more counted sleeps, so a stream can attach late in fake time.
   writeFileSync(
     join(bin, 'xcrun'),
     `#!/bin/bash
@@ -713,18 +704,21 @@ fi
 exec /bin/sleep 30
 `,
   )
-  // The timeout path counts 600 sleeps. A shell function avoids starting a process for each one.
-  const bashEnv = join(bin, 'sleep.bash')
-  writeFileSync(bashEnv, `sleep() { echo x >> '${sleeps}'; }\n`)
-  writeFileSync(join(bin, 'date'), `#!/bin/bash\necho $((FAKE_NOW + $(cat '${sleeps}' 2> /dev/null | wc -l) / 5))\n`)
-  for (const tool of ['xcrun', 'date']) chmodSync(join(bin, tool), 0o755)
+  chmodSync(join(bin, 'xcrun'), 0o755)
+  // Shell functions save up to 600 process launches per run.
+  const fakes = join(bin, 'fakes.sh')
+  writeFileSync(
+    fakes,
+    `sleep() { echo x >> '${sleeps}'; }\ndate() { echo $((FAKE_NOW + $(cat '${sleeps}' 2> /dev/null | wc -l) / 5)); }\n`,
+  )
   const file = join(bin, 'webview.log')
   const lines = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n') : [])
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, BASH_ENV: fakes, FAKE_NOW: '1000' }
   const run = (command: 'logs' | 'wait-logs', now = 1000) =>
     Bun.spawnSync(['bash', native, command, ...(command === 'logs' ? ['ios'] : []), 'UDID-1', file], {
-      env: { ...process.env, BASH_ENV: bashEnv, PATH: `${bin}:${process.env.PATH}`, FAKE_NOW: String(now) },
+      env: { ...env, FAKE_NOW: String(now) },
     })
-  return { run, file, pids: () => lines(pids), sleeps: () => lines(sleeps).filter(Boolean).length }
+  return { bin, env, run, file, pids: () => lines(pids), sleeps: () => lines(sleeps).filter(Boolean).length }
 }
 
 /** A zombie of a stream that was killed counts as gone. */

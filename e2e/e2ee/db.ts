@@ -42,29 +42,6 @@ export const closeE2eeDb = async (): Promise<void> => {
 // Auth / identity
 // =============================================================================
 
-export const waitForOtp = async (email: string, previousValue: string | null = null): Promise<string> =>
-  poll(async () => {
-    const rows = await sql<{ value: string }[]>`
-      SELECT value
-      FROM verification
-      WHERE identifier = ${`sign-in-otp-${email}`}
-      ORDER BY updated_at DESC
-      LIMIT 1
-    `
-    const value = rows[0]?.value
-    return value && value !== previousValue ? value : null
-  })
-
-export const getCurrentOtp = async (email: string): Promise<string | null> => {
-  const rows = await sql<{ value: string }[]>`
-    SELECT value
-    FROM verification
-    WHERE identifier = ${`sign-in-otp-${email}`}
-    LIMIT 1
-  `
-  return rows[0]?.value ?? null
-}
-
 /**
  * Step-up code for an action (default: a recovery-phrase change). Dev/e2e
  * sends no email, so specs read the code where the inbox would — the

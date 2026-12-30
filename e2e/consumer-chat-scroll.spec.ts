@@ -130,13 +130,16 @@ test('a chat resting at the end stays at the end while the message grows to seve
   await expect(button).toBeHidden()
   await expect.poll(distanceToEnd).toBeLessThan(2)
 
-  await page.locator('textarea').click()
-  // Every keystroke re-measures the field, including the ones on a line that does not wrap.
-  await page.keyboard.type('Line one')
-  for (const line of ['Line two', 'Line three', 'Line four', 'Line five']) {
+  const draft = page.locator('textarea')
+  await draft.click()
+  // Typing makes the composer measure its height after each keystroke.
+  const lines = ['Line one', 'Line two', 'Line three', 'Line four', 'Line five']
+  await page.keyboard.type(lines[0])
+  for (const line of lines.slice(1)) {
     await page.keyboard.press('Shift+Enter')
     await page.keyboard.type(line)
   }
+  await expect(draft).toHaveValue(lines.join('\n'))
   await expect.poll(distanceToEnd).toBeLessThan(2)
   await expect(button).toBeHidden()
   expect(errors).toEqual([])

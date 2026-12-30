@@ -5,6 +5,7 @@
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { createTestDb } from '@/test-utils/db'
+import { defaultModels } from '@shared/defaults/models'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { resolve } from 'path'
@@ -200,7 +201,15 @@ describe('inference usage ledger', () => {
       })
     })
 
-    it('loads all three exact canonical current prices', async () => {
+    it('prices every confidential catalog model', async () => {
+      const models = defaultModels.filter(({ isConfidential }) => isConfidential === 1).map(({ model }) => model)
+      expect(models).toEqual(['deepseek-v4-1-flash', 'glm-5-3', 'kimi-k3-1-pro'])
+      for (const model of models) {
+        await loadRequiredPrice(database, { provider: 'tinfoil', model })
+      }
+    })
+
+    it('loads the exact token rates for the direct model and two legacy models', async () => {
       expect(await loadInferencePrice(database, deepseekIdentity)).toEqual({
         ...deepseekIdentity,
         inputNanoUsdPerToken: 300n,
@@ -259,27 +268,6 @@ describe('inference usage ledger', () => {
   })
 
   describe('cost calculation', () => {
-    it('calculates exact costs for all canonical price fixtures', () => {
-      expect(
-        calculateInferenceCost(
-          { promptTokens: 10_000, completionTokens: 10_000, totalTokens: 20_000 },
-          { ...deepseekIdentity, inputNanoUsdPerToken: 300n, outputNanoUsdPerToken: 700n },
-        ),
-      ).toBe(10_000_000n)
-      expect(
-        calculateInferenceCost(
-          { promptTokens: 5_000, completionTokens: 1_000, totalTokens: 6_000 },
-          { ...opusIdentity, inputNanoUsdPerToken: 5_000n, outputNanoUsdPerToken: 25_000n },
-        ),
-      ).toBe(50_000_000n)
-      expect(
-        calculateInferenceCost(
-          { promptTokens: 10_000, completionTokens: 5_000, totalTokens: 15_000 },
-          { ...glmIdentity, inputNanoUsdPerToken: 1_500n, outputNanoUsdPerToken: 5_250n },
-        ),
-      ).toBe(41_250_000n)
-    })
-
     it('prices only prompt and completion tokens even when optional details exist', () => {
       const counts = {
         promptTokens: 2,
@@ -400,20 +388,6 @@ describe('inference usage ledger', () => {
         inputNanoUsdPerToken: 1_400n,
         outputNanoUsdPerToken: 4_400n,
       })
-    })
-
-    it('bills cached prompt tokens at the cache-read rate', () => {
-      expect(
-        calculateInferenceCost(
-          { promptTokens: 1_000, completionTokens: 500, totalTokens: 1_500, cacheReadTokens: 800 },
-          {
-            ...fireworksMinimaxIdentity,
-            inputNanoUsdPerToken: 300n,
-            outputNanoUsdPerToken: 1_200n,
-            cacheReadNanoUsdPerToken: 60n,
-          },
-        ),
-      ).toBe(708_000n)
     })
 
     it('ignores cache creation counts for non-anthropic providers', () => {

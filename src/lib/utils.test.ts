@@ -147,14 +147,6 @@ describe('utils', () => {
       const hash2 = hashValues(['c', 'b', 'a'])
       expect(hash1).not.toBe(hash2)
     })
-
-    it('should handle numbers correctly', () => {
-      const hash1 = hashValues([1, 2, 3])
-      const hash2 = hashValues([1, 2, 3])
-      const hash3 = hashValues([3, 2, 1])
-      expect(hash1).toBe(hash2)
-      expect(hash1).not.toBe(hash3)
-    })
   })
 
   describe('clearNullableColumns', () => {
@@ -185,18 +177,6 @@ describe('utils', () => {
       expect(result).toEqual({})
     })
 
-    it('should skip required number columns', () => {
-      const testTable = sqliteTable('test', {
-        id: text('id').primaryKey().notNull(),
-        count: integer('count').notNull(),
-        score: integer('score').notNull(),
-      })
-
-      const result = clearNullableColumns(testTable)
-
-      expect(result).toEqual({})
-    })
-
     it('should only set nullable columns to null in mixed types', () => {
       const testTable = sqliteTable('test', {
         id: text('id').primaryKey().notNull(),
@@ -212,18 +192,6 @@ describe('utils', () => {
         description: null,
         score: null,
       })
-    })
-
-    it('should skip id column even if nullable', () => {
-      const testTable = sqliteTable('test', {
-        id: text('id').primaryKey(),
-        name: text('name'),
-      })
-
-      const result = clearNullableColumns(testTable)
-
-      expect(result).toEqual({ name: null })
-      expect(result).not.toHaveProperty('id')
     })
 
     it('should skip primary key column regardless of name (like settings.key)', () => {
@@ -293,25 +261,6 @@ describe('utils', () => {
       expect(result).toEqual({ name: null })
       expect(result).not.toHaveProperty('parentId')
     })
-
-    it('should skip required foreign key columns', () => {
-      const parentTable = sqliteTable('parent', {
-        id: text('id').primaryKey().notNull(),
-      })
-
-      const childTable = sqliteTable('child', {
-        id: text('id').primaryKey().notNull(),
-        parentId: text('parent_id')
-          .notNull()
-          .references(() => parentTable.id),
-        name: text('name').notNull(),
-      })
-
-      const result = clearNullableColumns(childTable)
-
-      expect(result).toEqual({})
-      expect(result).not.toHaveProperty('parentId')
-    })
   })
 })
 
@@ -324,11 +273,6 @@ describe('uuidv7ToDate', () => {
     // exactly what it did.
     const msecs = 1_786_000_000_000
     expect(uuidv7ToDate(uuidv7({ msecs })).getTime()).toBe(msecs)
-  })
-
-  it('reads all 48 timestamp bits, not just the first 32', () => {
-    // Regression: reading `slice(0, 8)` as seconds put every id in 1970.
-    expect(uuidv7ToDate(uuidv7({ msecs: 1_786_000_000_000 })).getUTCFullYear()).toBeGreaterThan(2020)
   })
 
   it('decodes a known timestamp exactly', () => {

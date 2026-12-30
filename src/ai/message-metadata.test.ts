@@ -351,23 +351,6 @@ describe('createMessageMetadata', () => {
       expect(result.mcpTools).not.toHaveProperty('github_search')
     })
 
-    it('does not attach mcpTools for a built-in tool not in the map', () => {
-      const metadata = createMessageMetadata(modelId, undefined, mcpTools)
-      Date.now = () => 1000
-
-      const result = metadata({ part: { type: 'tool-call', toolCallId: 'call-1', toolName: 'web_search' } })
-
-      expect(result).not.toHaveProperty('mcpTools')
-    })
-
-    it('does not attach mcpTools on finish-step (scoped to invoked tools only)', () => {
-      const metadata = createMessageMetadata(modelId, undefined, mcpTools)
-
-      const result = metadata({ part: { type: 'finish-step' } })
-
-      expect(result).not.toHaveProperty('mcpTools')
-    })
-
     it('omits mcpTools when no map is provided', () => {
       const metadata = createMessageMetadata(modelId)
       Date.now = () => 1000

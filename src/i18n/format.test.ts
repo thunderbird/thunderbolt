@@ -126,7 +126,6 @@ describe('duration', () => {
     expect(getFormatters('en').duration(3_600_000)).toBe('3600.0s')
     expect(getFormatters('de').duration(3_600_000)).toBe('3600,0s')
     expect(getFormatters('en').duration(999.6)).toBe('1.0s')
-    expect(getFormatters('en').duration(999)).toBe('999ms')
   })
 
   test('switches to seconds at a second', () => {

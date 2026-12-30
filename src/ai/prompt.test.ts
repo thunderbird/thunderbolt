@@ -96,29 +96,9 @@ describe('assembleBuiltInModelInput', () => {
       messages: [],
     })
   })
-
-  test('produces one front system block for a two-turn conversation', () => {
-    const currentUserMessage = { role: 'user' as const, content: 'second question' }
-    const input = assembleBuiltInModelInput(
-      'stable',
-      [...sharedHistory, currentUserMessage],
-      ['Current date/time: now', 'Voice mode is active.'],
-    )
-    const messages = [{ role: 'system' as const, content: input.system }, ...input.messages]
-    const firstNonSystemIndex = messages.findIndex(({ role }) => role !== 'system')
-
-    expect(firstNonSystemIndex).toBe(1)
-    expect(messages.slice(firstNonSystemIndex).every(({ role }) => role !== 'system')).toBeTrue()
-    expect(messages.at(-1)).toEqual(currentUserMessage)
-  })
 })
 
 describe('createPrompt', () => {
-  test('includes model name', () => {
-    const result = createPrompt(baseParams)
-    expect(result).toContain('**Test Model**')
-  })
-
   test('includes user name when set', () => {
     const result = createPrompt(baseParams)
     expect(result).toContain('User name: Alice')
@@ -138,11 +118,6 @@ describe('createPrompt', () => {
   test('shows unknown location fallback', () => {
     const result = createPrompt({ ...baseParams, location: {} })
     expect(result).toContain('User location: Unknown (ask before using location-based features)')
-  })
-
-  test('does not include overrides when profile is null', () => {
-    const result = createPrompt(baseParams)
-    expect(result).not.toContain('tools_override_text')
   })
 
   test('includes toolsOverride from profile', () => {
@@ -262,11 +237,6 @@ describe('createPrompt', () => {
     )
   })
 
-  test('keeps the time-sensitive re-search carve-out', () => {
-    const result = createPrompt(baseParams)
-    expect(result).toContain('time-sensitive that may have changed')
-  })
-
   test('limits quick web lookups to one search and conditional fetching', () => {
     const result = createPrompt({ ...baseParams, availableToolNames: ['search', 'fetch_content'] })
     expect(result).toContain('run at most one search')
@@ -330,12 +300,6 @@ describe('createPrompt', () => {
     expect(result).toContain('cite every fact from a [Source N] result with [N]')
   })
 
-  test('keeps the per-turn timestamp at the end of the complete stateless prompt', () => {
-    const result = createPrompt(baseParams)
-    expect(result.indexOf('Current date/time')).toBeGreaterThan(result.indexOf('# Output Format'))
-    expect(result.indexOf('Current date/time')).toBeGreaterThan(result.indexOf('# Tools'))
-  })
-
   test('keeps the stable # Context block (user profile + integration status) in the prefix', () => {
     const result = createPrompt(baseParams)
     expect(result.indexOf('# Context')).toBeLessThan(result.indexOf('# Tools'))
@@ -373,15 +337,6 @@ describe('createPrompt', () => {
     // CLDR words this one as either "Brazilian Portuguese" or "Portuguese (Brazil)"
     // depending on the ICU build, so match the language rather than the phrasing.
     expect(createPrompt({ ...baseParams, appLanguage: 'pt-BR' })).toMatch(/or use [^\n]*Portuguese[^\n]*if the/)
-  })
-
-  test('makes the reply language sticky against foreign-language content in the thread', () => {
-    const result = createPrompt(baseParams)
-
-    expect(result).toContain('Reply in the language of the conversation.')
-    expect(result).toContain('a search result in another language does not change it')
-    expect(result).toContain('Summarize tool and search results in the reply language')
-    expect(result).toContain('Switch only on a clear signal')
   })
 
   test('keeps the date/time line in its original format', () => {

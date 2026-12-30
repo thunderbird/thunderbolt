@@ -37,13 +37,6 @@ describe('buildSearchStatement', () => {
     expect(statement.parameters).toEqual(['東京', '東京', '東京', '%東京%', '%東京%', '%天気%', '%天気%'])
   })
 
-  it('keeps built-in skills this build does not ship out of every result path', () => {
-    for (const query of ['hello', '東京の天気']) {
-      const { sql } = buildSearchStatement(planSearchQuery(query))
-      expect(sql).toContain(`NOT (entity_type = 'skill' AND (substr(id, 1, 24) = '01996330-0000-7000-8000-'`)
-    }
-  })
-
   it('stays valid SQL for an empty plan, which the hook never runs', () => {
     const statement = buildSearchStatement(planSearchQuery('   '))
 
@@ -134,12 +127,6 @@ describe('search statements end-to-end against real SQLite', () => {
     const db = makeDb()
     expect(ids(db, 'sao 天気')).toEqual([])
     expect(ids(db, 'weather são')).toEqual(['03'])
-    db.close()
-  })
-
-  it('orders substring hits newest-first by UUIDv7 id', () => {
-    const db = makeDb()
-    expect(ids(db, '天気')).toEqual(['05', '01'])
     db.close()
   })
 

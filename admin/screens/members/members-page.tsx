@@ -4,6 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Plus, UserRound } from 'lucide-react'
+import { useRef } from 'react'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
@@ -77,6 +78,7 @@ export const MembersPage = () => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const state = useMembersPageState()
+  const memberPanel = useRef<HTMLDivElement>(null)
   const { page, rows, invitations, applying } = state
   /** A row is highlighted while its view is open, not its edit form, as in Skills. */
   const isOpen = (id: string) => page.selectedId === id && !page.isEditing
@@ -192,17 +194,19 @@ export const MembersPage = () => {
     }
     if (state.selectedMemberId) {
       return (
-        // A fresh draft each time the form opens.
-        <MemberPanel
-          key={`${state.selectedMemberId}:${page.isEditing}`}
-          userId={state.selectedMemberId}
-          isEditing={page.isEditing}
-          actions={actionsOf}
-          onCancelEdit={page.cancelEdit}
-          onSaved={() => page.select(state.selectedMemberId)}
-          onClose={page.close}
-          onDirtyChange={(dirty) => page.patch({ dirty })}
-        />
+        <div ref={memberPanel} className="contents">
+          {/* A fresh draft each time the form opens. */}
+          <MemberPanel
+            key={`${state.selectedMemberId}:${page.isEditing}`}
+            userId={state.selectedMemberId}
+            isEditing={page.isEditing}
+            actions={actionsOf}
+            onCancelEdit={page.cancelEdit}
+            onSaved={() => page.select(state.selectedMemberId)}
+            onClose={page.close}
+            onDirtyChange={(dirty) => page.patch({ dirty })}
+          />
+        </div>
       )
     }
     return null
@@ -354,7 +358,14 @@ export const MembersPage = () => {
         <InlineError error={inlineError} />
         {body()}
       </AdminPage>
-      {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}
+      {state.blocking && (
+        <BlockMemberDialog
+          portalContainer={memberPanel}
+          member={state.blocking}
+          block={state.block}
+          onClose={state.stopBlocking}
+        />
+      )}
       {applying && (
         <InvitationApplyDialog
           invitation={applying}

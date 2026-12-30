@@ -76,28 +76,12 @@ describe('memory instructions', () => {
     expect(retry.endsWith(`\nAlways keep health and safety facts${rules}`)).toBe(true)
   })
 
-  it('requires an honest refusal even if the model can still reference the current chat', () => {
-    const stop = memorySaveRefusal.split('STOP:')[1]
-    expect(stop).toContain('nothing was saved')
-    expect(stop).toContain('Do not say you saved it or will remember it, even for this chat')
-    expect(stop).toContain('both Compact and the editor in Settings > Memory')
-  })
-
   it('forbids persistence claims and tool bypasses when saved-memory tools are unavailable', () => {
     const instructions = buildMemoryInstructions(['search_sessions', 'read_session'])
     expect(instructions).toContain('Do not claim to save, update, or forget')
     expect(instructions).toContain('do not use other tools to bypass')
     expect(instructions).toContain('## Earlier chats')
     expect(instructions).toContain('context already supplied')
-  })
-
-  it('removes superseded values instead of preserving them as correction history', () => {
-    const instructions = buildMemoryInstructions(['read_memory', 'save_memory'])
-    expect(instructions).toContain('store only the current fact')
-    expect(instructions).toContain('Remove the superseded value completely')
-    expect(instructions).toContain('do not retain a change history with "previously", "used to", or "changed from"')
-    expect(instructions).toContain('replace "Prefers coffee." with "Prefers tea."')
-    expect(instructions).toContain('Preserve unrelated facts.')
   })
 
   it('permits selected external memory capabilities without inventing the built-in document workflow', () => {

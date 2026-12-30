@@ -44,6 +44,7 @@ test('a group grants no admin: its members stay members, and the member links ba
 
   await expect(page.getByRole('heading', { name: 'Create Group' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: groupName, exact: true })).toBeVisible()
+  adminApi.createdGroupIds.push(await adminApi.groupIdByName(groupName))
   expect(await adminRouteStatus(request, member.token)).toBe(403)
 
   // The member's groups link to the group; no role comes from it.
@@ -52,56 +53,60 @@ test('a group grants no admin: its members stay members, and the member links ba
   await expect(page.getByRole('heading', { name: groupName, exact: true })).toBeVisible()
 })
 
-test('an admin renames a group, removes a member and deletes the group', async ({ page, adminApi }) => {
-  const member = await adminApi.seedMember()
-  const group = await adminApi.seedGroup({ memberIds: [member.userId] })
-  const renamed = uniqueName('Renamed')
+test(
+  'an admin renames a group, removes a member and deletes the group',
+  { tag: '@narrow' },
+  async ({ page, adminApi }) => {
+    const member = await adminApi.seedMember()
+    const group = await adminApi.seedGroup({ memberIds: [member.userId] })
+    const renamed = uniqueName('Renamed')
 
-  await openAdminRow(page, '/admin/groups', group.name)
-  await choosePanelAction(page, 'Edit')
-  await page.getByLabel('Name', { exact: true }).fill(renamed)
-  await page.getByRole('button', { name: /from the group$/ }).click()
-  // Removing a current member asks first; it still applies on Save.
-  const confirm = page.getByRole('alertdialog', { name: /^Remove .+ from .+\?$/ })
-  await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(page.getByRole('button', { name: /from the group$/ })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible()
-  await expect(page.getByText('No members yet', { exact: true })).toBeVisible()
+    await openAdminRow(page, '/admin/groups', group.name)
+    await choosePanelAction(page, 'Edit')
+    await page.getByLabel('Name', { exact: true }).fill(renamed)
+    await page.getByRole('button', { name: /from the group$/ }).click()
+    // Confirmation changes the form. Save applies the removal.
+    const confirm = page.getByRole('alertdialog', { name: /^Remove .+ from .+\?$/ })
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByRole('button', { name: /from the group$/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible()
+    await expect(page.getByText('No members yet', { exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'More' }).click()
-  await page.getByRole('menuitem', { name: 'Delete' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete group' }).click()
-  await expect(page).toHaveURL(/\/admin\/groups$/)
-  await expect(page.getByRole('button', { name: `Open ${renamed}`, exact: true })).toHaveCount(0)
-})
+    await choosePanelAction(page, 'Delete')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete group' }).click()
+    await expect(page).toHaveURL(/\/admin\/groups$/)
+    await expect(page.getByRole('button', { name: `Open ${renamed}`, exact: true })).toHaveCount(0)
+  },
+)
 
-test('taking a member out of a group from their form asks first, and a cancel keeps them in', async ({
-  page,
-  adminApi,
-}) => {
-  const member = await adminApi.seedMember()
-  const group = await adminApi.seedGroup({ memberIds: [member.userId] })
+test(
+  'taking a member out of a group from their form asks first, and a cancel keeps them in',
+  { tag: '@narrow' },
+  async ({ page, adminApi }) => {
+    const member = await adminApi.seedMember()
+    const group = await adminApi.seedGroup({ memberIds: [member.userId] })
 
-  await openMember(page, member.email)
-  await choosePanelAction(page, 'Edit')
-  const chip = page.getByRole('button', { name: `Remove from ${group.name}`, exact: true })
-  const confirm = page.getByRole('alertdialog', { name: `from ${group.name}?` })
+    await openMember(page, member.email)
+    await choosePanelAction(page, 'Edit')
+    const chip = page.getByRole('button', { name: `Remove from ${group.name}`, exact: true })
+    const confirm = page.getByRole('alertdialog', { name: `from ${group.name}?` })
 
-  await chip.click()
-  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(confirm).toHaveCount(0)
-  await expect(chip).toBeVisible()
+    await chip.click()
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(chip).toBeVisible()
 
-  await chip.click()
-  await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(chip).toHaveCount(0)
-  expect((await adminApi.findMember(member.email)).groups).toHaveLength(1)
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await chip.click()
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(chip).toHaveCount(0)
+    expect((await adminApi.findMember(member.email)).groups).toHaveLength(1)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
 
-  await expect(page.getByRole('heading', { name: 'Edit Member' })).toHaveCount(0)
-  await expect.poll(async () => (await adminApi.findMember(member.email)).groups).toEqual([])
-})
+    await expect(page.getByRole('heading', { name: 'Edit Member' })).toHaveCount(0)
+    await expect.poll(async () => (await adminApi.findMember(member.email)).groups).toEqual([])
+  },
+)
 
 test('a group lists the agents shared with it, and a disabled agent leaves', async ({ page, adminApi }) => {
   const group = await adminApi.seedGroup()
@@ -131,10 +136,12 @@ test('an unreachable admin server shows an error state, and Try again loads the 
   const adminRequests = `${adminServerApiUrl}/admin/**`
   await page.route(adminRequests, (route) => route.abort('connectionrefused'))
 
+  const requested = page.waitForRequest(`${adminServerApiUrl}/admin/groups**`)
   await page.goto('/admin/groups')
+  await requested
   // The app also keeps an empty sr-only live region with role=alert, so match on the text.
   const alert = page.getByRole('alert').filter({ hasText: "Couldn't load this list" })
-  await expect(alert).toContainText("Couldn't load this list")
+  await expect(alert).toBeVisible()
   await expect(alert).toContainText("Can't reach the admin server")
   await expect(page.getByRole('button', { name: `Open ${group.name}`, exact: true })).toHaveCount(0)
 

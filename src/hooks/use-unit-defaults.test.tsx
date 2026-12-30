@@ -13,7 +13,7 @@ import { createTestProvider } from '@/test-utils/test-provider'
 import { eq } from 'drizzle-orm'
 import { getClock } from '@/testing-library'
 import { act, renderHook } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { regionForUnitDefaults, useUnitDefaults } from './use-unit-defaults'
 
 let restoreBrowserLanguages: (() => void) | null = null
@@ -177,5 +177,17 @@ describe('useUnitDefaults', () => {
     const seeded = await readSetting('distance_unit')
     expect(seeded?.value).toBe('metric')
     expect(seeded?.defaultHash).toBe(hashSetting(seeded!))
+  })
+
+  it('logs a write that fails because sign-out closed the database', async () => {
+    stubBrowserLanguages(['de-DE'])
+    const closed = new Error('Client has already been closed')
+    using _write = spyOn(getDb(), 'transaction').mockRejectedValueOnce(closed)
+    using logError = spyOn(console, 'error').mockImplementation(() => {})
+
+    renderHookUnderTest()
+    await flush()
+
+    expect(logError).toHaveBeenCalledWith('Failed to seed the unit settings', closed)
   })
 })

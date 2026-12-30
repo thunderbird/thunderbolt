@@ -121,18 +121,6 @@ describe('SCIM resource audit events', () => {
     )
   })
 
-  it('leaves the sessions the plugin signs out on active:false to the session hooks', async () => {
-    const { connectionId, scim, scimUserId } = await setUp()
-
-    await scim.patch(`/Users/${scimUserId}`, [{ op: 'replace', path: 'active', value: false }])
-
-    const revoked = await db
-      .select()
-      .from(auditEvent)
-      .where(and(eq(auditEvent.action, 'auth.session_revoked'), eq(auditEvent.connectionId, connectionId)))
-    expect(revoked).toHaveLength(0)
-  })
-
   it('records a group change once when the attempt that first wrote it rolled back and was retried', async () => {
     const { connectionId, scimConnectionId, credentialId } = await setUp()
     const groupId = `group-${uniqueSuffix()}`

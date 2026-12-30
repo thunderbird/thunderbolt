@@ -13,3 +13,9 @@ export const challengeTokenHeader = 'x-challenge-token'
 
 /** Only ever issued when NODE_ENV === 'test'; the Playwright consumer-mode pair relies on this code. */
 export const testSignInOtp = '12345678'
+
+/** Override the interval between codes for the same address only on test servers. */
+export const testOtpCooldownMs = () =>
+  process.env.NODE_ENV === 'test' && process.env.TEST_OTP_COOLDOWN_MS
+    ? Number(process.env.TEST_OTP_COOLDOWN_MS)
+    : undefined

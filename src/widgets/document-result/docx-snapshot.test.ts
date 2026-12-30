@@ -92,6 +92,8 @@ describe('renderDocxSnapshot', () => {
     expect(page.querySelectorAll('[href], [onload], [onerror]')).toHaveLength(0)
     expect(page.body.textContent).toContain(hostileLinkText)
     expect(html).not.toContain(`${hostileDocxProbeOrigin}/linked.png`)
+    expect(page.querySelectorAll('img')).toHaveLength(1)
+    expect(page.querySelectorAll('img[src]')).toHaveLength(0)
     // The font name stays in a CSS rule: its `<` is escaped, so it cannot end the style element.
     expect([...page.head.querySelectorAll('style')].some((style) => style.textContent?.includes('\\3c /style'))).toBe(
       true,

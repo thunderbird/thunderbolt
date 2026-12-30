@@ -116,25 +116,25 @@ test('an email on a claimed domain goes straight to the connection that claims i
   await signIn.close()
 })
 
-test('an email no claim matches is offered every connection, and signs in through the one picked', async ({
-  browser,
-  viewport,
-  adminApi,
-}) => {
-  const first = await adminApi.seedOidcConnection()
-  const second = await adminApi.seedOidcConnection()
-  seededConnections.push(first.id, second.id)
+test(
+  'an email no claim matches is offered every connection, and signs in through the one picked',
+  { tag: '@narrow' },
+  async ({ browser, viewport, adminApi }) => {
+    const first = await adminApi.seedOidcConnection()
+    const second = await adminApi.seedOidcConnection()
+    seededConnections.push(first.id, second.id)
 
-  const email = `member-${crypto.randomUUID().slice(0, 8)}@unclaimed-${crypto.randomUUID().slice(0, 8)}.test`
-  const signIn = await openSignIn(browser, viewport, email)
-  const offered = await continueAndDiscover(signIn.page, email)
-  expect(offered).toEqual(expect.arrayContaining([first.sso!.providerId, second.sso!.providerId]))
+    const email = `member-${crypto.randomUUID().slice(0, 8)}@unclaimed-${crypto.randomUUID().slice(0, 8)}.test`
+    const signIn = await openSignIn(browser, viewport, email)
+    const offered = await continueAndDiscover(signIn.page, email)
+    expect(offered).toEqual(expect.arrayContaining([first.sso!.providerId, second.sso!.providerId]))
 
-  await expect(signIn.page.getByRole('heading', { name: 'Choose how to sign in' })).toBeVisible()
-  await expect(signIn.page.getByRole('button', { name: first.name, exact: true })).toBeVisible()
-  const startedWith = nextSsoSignIn(signIn.page)
-  await signIn.page.getByRole('button', { name: second.name, exact: true }).click()
-  expect(await startedWith).toBe(second.sso!.providerId)
-  await expect(signIn.page).toHaveURL(/\/chats\//, { timeout: 30_000 })
-  await signIn.close()
-})
+    await expect(signIn.page.getByRole('heading', { name: 'Choose how to sign in' })).toBeVisible()
+    await expect(signIn.page.getByRole('button', { name: first.name, exact: true })).toBeVisible()
+    const startedWith = nextSsoSignIn(signIn.page)
+    await signIn.page.getByRole('button', { name: second.name, exact: true }).click()
+    expect(await startedWith).toBe(second.sso!.providerId)
+    await expect(signIn.page).toHaveURL(/\/chats\//, { timeout: 30_000 })
+    await signIn.close()
+  },
+)

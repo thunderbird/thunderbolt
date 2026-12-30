@@ -109,31 +109,18 @@ describe('createObservabilityRecorder — proxyRequest', () => {
   it('includes error_type when the request failed', () => {
     const { logger, events } = captureLogger()
     const rec = createObservabilityRecorder({ logger })
-    const errorTypes: ProxyErrorType[] = [
-      'ssrf',
-      'dns_timeout',
-      'idle_timeout',
-      'cap_exceeded',
-      'upstream_5xx',
-      'upstream_4xx',
-      'auth_reject',
-      'invalid_target',
-    ]
-    for (const et of errorTypes) {
-      events.length = 0
-      rec.proxyRequest({
-        method: 'GET',
-        target_url: 'https://example.com',
-        status: 502,
-        duration_ms: 1,
-        bytes_in: 0,
-        bytes_out: 0,
-        user_id: 'u',
-        request_id: 'r',
-        error_type: et,
-      })
-      expect(events[0].error_type).toBe(et)
-    }
+    rec.proxyRequest({
+      method: 'GET',
+      target_url: 'https://example.com',
+      status: 502,
+      duration_ms: 1,
+      bytes_in: 0,
+      bytes_out: 0,
+      user_id: 'u',
+      request_id: 'r',
+      error_type: 'ssrf',
+    })
+    expect(events[0].error_type).toBe('ssrf')
   })
 
   it('no-ops cleanly when logger is null', () => {

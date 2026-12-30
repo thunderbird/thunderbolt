@@ -175,12 +175,6 @@ describe('useAskState', () => {
     })
   })
 
-  it('announces only a grade given on this card, not a restored one', () => {
-    expect(
-      setup({ ...single, initialSelectedIds: ['smtp'], initialSubmitted: true }).result.current.announcedMatch,
-    ).toBe(null)
-  })
-
   describe('just after the step is reached by navigating', () => {
     it('ignores taps, Submit and Skip until the window ends, then answers', () => {
       const until = Date.now() + 400

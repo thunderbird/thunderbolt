@@ -160,14 +160,6 @@ describe('createHarnessToAcpTranslator — tool_execution_end', () => {
     ])
   })
 
-  test('multiple text blocks all survive, in order', () => {
-    const result = { content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }
-    expect(update(result, false).content).toEqual([
-      { type: 'content', content: { type: 'text', text: 'a' } },
-      { type: 'content', content: { type: 'text', text: 'b' } },
-    ])
-  })
-
   test('a result with no text blocks yields undefined content (relies on rawOutput)', () => {
     const u = update({ content: [{ type: 'image', data: 'x' }] }, false)
     expect(u.content).toBeUndefined()

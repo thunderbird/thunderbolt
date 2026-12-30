@@ -28,11 +28,6 @@ describe('HighlightMatch', () => {
     expect(marks(container)).toEqual([])
   })
 
-  it('wraps a single match', () => {
-    const { container } = renderHighlight('hello world', 'world')
-    expect(marks(container)).toEqual(['world'])
-  })
-
   it('wraps every occurrence of a token', () => {
     const { container } = renderHighlight('banana', 'a')
     expect(marks(container)).toEqual(['a', 'a', 'a'])

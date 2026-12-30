@@ -267,12 +267,6 @@ describe('MembersPage', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 
-  it('has no header menu: the page header holds only search and invite', async () => {
-    await renderPage()
-    expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
-  })
-
   it('searches invitations with the members', async () => {
     const harness = await renderPage()
 

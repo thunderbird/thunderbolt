@@ -111,14 +111,6 @@ describe('parseMiniAppRegistry safety', () => {
 })
 
 describe('resolveMiniAppIcon', () => {
-  it('resolves a configured key', () => {
-    expect(resolveMiniAppIcon('line-chart')).toBe(LineChart)
-  })
-
-  it('falls back to a generic window for an unknown key', () => {
-    expect(resolveMiniAppIcon('no-such-icon')).toBe(AppWindow)
-  })
-
   /**
    * The icon key comes from operator config, so it can name anything. Looking it
    * up in an object literal returned inherited `Object.prototype` members —

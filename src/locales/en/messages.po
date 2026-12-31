@@ -6337,7 +6337,7 @@ msgstr "Light freezing rain"
 msgid "Light mode"
 msgstr "Light mode"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Limit raised."
 msgstr "Limit raised."
 
@@ -8636,7 +8636,7 @@ msgid "Quit"
 msgstr "Quit"
 
 #: admin/screens/usage-limits/reset-usage-quota.tsx
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Quota reset for {name}."
 msgstr "Quota reset for {name}."
 
@@ -9135,7 +9135,7 @@ msgstr "Request <0>{0}</0>"
 msgid "Request denied"
 msgstr "Request denied"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Request dismissed."
 msgstr "Request dismissed."
 

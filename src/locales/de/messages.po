@@ -6333,7 +6333,7 @@ msgstr "Leichter Eisregen"
 msgid "Light mode"
 msgstr "Heller Modus"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Limit raised."
 msgstr ""
 
@@ -8624,7 +8624,7 @@ msgid "Quit"
 msgstr "Beenden"
 
 #: admin/screens/usage-limits/reset-usage-quota.tsx
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Quota reset for {name}."
 msgstr ""
 
@@ -9123,7 +9123,7 @@ msgstr ""
 msgid "Request denied"
 msgstr "Anfrage abgelehnt"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Request dismissed."
 msgstr ""
 

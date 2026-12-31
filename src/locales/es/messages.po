@@ -6353,7 +6353,7 @@ msgstr "Lluvia helada ligera"
 msgid "Light mode"
 msgstr "Modo claro"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Limit raised."
 msgstr ""
 
@@ -8644,7 +8644,7 @@ msgid "Quit"
 msgstr "Salir"
 
 #: admin/screens/usage-limits/reset-usage-quota.tsx
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Quota reset for {name}."
 msgstr ""
 
@@ -9143,7 +9143,7 @@ msgstr ""
 msgid "Request denied"
 msgstr "Solicitud denegada"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Request dismissed."
 msgstr ""
 

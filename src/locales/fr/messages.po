@@ -6353,7 +6353,7 @@ msgstr "Pluie verglaçante faible"
 msgid "Light mode"
 msgstr "Mode clair"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Limit raised."
 msgstr ""
 
@@ -8644,7 +8644,7 @@ msgid "Quit"
 msgstr "Quitter"
 
 #: admin/screens/usage-limits/reset-usage-quota.tsx
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Quota reset for {name}."
 msgstr ""
 
@@ -9143,7 +9143,7 @@ msgstr ""
 msgid "Request denied"
 msgstr "Demande refusée"
 
-#: admin/screens/usage/review-usage-request.tsx
+#: admin/screens/usage/use-review-usage-request-state.ts
 msgid "Request dismissed."
 msgstr ""
 

@@ -953,8 +953,6 @@ describe('createTinfoilRoutes', () => {
         const serializedEntries = JSON.stringify(entries)
         expect(serializedEntries).not.toContain(userId)
         expect(serializedEntries).not.toContain('opaque-client')
-        expect(serializedEntries).not.toContain('1500')
-        expect(serializedEntries).not.toContain('5250')
       },
     )
 

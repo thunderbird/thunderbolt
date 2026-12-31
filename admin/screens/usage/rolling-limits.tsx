@@ -3,41 +3,22 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { useFormatters } from '@/i18n/use-formatters'
 import type { UsageQuotaSettings } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { PolicySwitch } from '../../components/policy-switch'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
-import { AmountInput, parseDollarsToCents, useRefreshUsage } from '../usage-limits'
+import { AmountInput } from '../usage-limits'
 import { UsageQueryError } from './usage-query-error'
 import { UsageSection } from './usage-section'
-
-type Field = keyof UsageQuotaSettings
-type Draft = Partial<Record<Field, { enabled: boolean; text: string; blurred?: boolean }>>
-
-/** Format the fractional part separately so large imported limits never lose a cent. */
-const amountText = (cents: number | null, centsAmount: (value: number) => string) => {
-  if (cents === null) {
-    return ''
-  }
-  const digits = String(cents).padStart(3, '0')
-  return cents % 100 === 0
-    ? digits.slice(0, -2)
-    : digits.slice(0, -2) + (centsAmount(1).includes(',') ? ',' : '.') + digits.slice(-2)
-}
+import { useRollingFormState } from './use-rolling-form-state'
 
 const RollingForm = ({ settings }: { settings: UsageQuotaSettings }) => {
   const { t } = useLingui()
-  const { centsAmount } = useFormatters()
-  const api = useAdminApi()
-  const client = useQueryClient()
-  const refresh = useRefreshUsage()
-  const [draft, setDraft] = useState<Draft>({})
+  const { getField, canSave, isPending, isSuccess, error, submit, cancel } = useRollingFormState(settings)
   const groups = [
     {
       label: t`Anonymous users`,
@@ -74,39 +55,12 @@ const RollingForm = ({ settings }: { settings: UsageQuotaSettings }) => {
       ],
     },
   ] as const
-  const patch: Partial<UsageQuotaSettings> = {}
-  const invalid = new Set<Field>()
-  for (const key of Object.keys(draft) as Field[]) {
-    const field = draft[key]
-    if (!field) {
-      continue
-    }
-    const cents = field.enabled ? parseDollarsToCents(field.text, Number.MAX_SAFE_INTEGER) : null
-    if (field.enabled && cents === null) {
-      invalid.add(key)
-    } else if (cents !== settings[key]) {
-      patch[key] = cents
-    }
-  }
-  const save = useMutation({
-    // A save paused offline would land on reconnect, after the form closed, over later changes.
-    networkMode: 'always',
-    mutationFn: () => api.usageQuotas.update(patch),
-    onSuccess: (saved) => {
-      client.setQueryData(adminQueryKeys.usage.quotas, saved)
-      setDraft({})
-      return refresh()
-    },
-  })
-  const canSave = !save.isPending && invalid.size === 0 && Object.keys(patch).length > 0
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (canSave) {
-          save.mutate()
-        }
+        submit()
       }}
     >
       <div className="grid gap-6 md:grid-cols-2">
@@ -114,25 +68,7 @@ const RollingForm = ({ settings }: { settings: UsageQuotaSettings }) => {
           <fieldset className="flex min-w-0 flex-col gap-3" key={group.label}>
             <legend className="mb-3 font-medium">{group.label}</legend>
             {group.fields.map(({ key, period, label, amount }) => {
-              const saved = { enabled: settings[key] !== null, text: amountText(settings[key], centsAmount) }
-              const field: NonNullable<Draft[Field]> = draft[key] ?? saved
-              // An empty field the admin has not left yet still blocks Save, without an error.
-              const showError = invalid.has(key) && (field.text !== '' || field.blurred === true)
-              // An undone edit must leave the draft, or a refetched value would later be overwritten with it.
-              const drop = () => {
-                const { [key]: _, ...rest } = draft
-                setDraft(rest)
-              }
-              const edit = (change: Partial<typeof field>) => {
-                save.reset()
-                const next = { ...field, ...change }
-                const undone = next.enabled ? saved.enabled && next.text === saved.text : !saved.enabled
-                if (undone) {
-                  drop()
-                  return
-                }
-                setDraft({ ...draft, [key]: next })
-              }
+              const { enabled, text, showError, edit, blur } = getField(key)
               return (
                 <div key={key} className="flex flex-col gap-1.5">
                   <PolicySwitch
@@ -143,30 +79,20 @@ const RollingForm = ({ settings }: { settings: UsageQuotaSettings }) => {
                         <span className="sr-only">{label}</span>
                       </>
                     }
-                    description={field.enabled ? null : <Trans>Off</Trans>}
-                    checked={field.enabled}
-                    disabled={save.isPending}
+                    description={enabled ? null : <Trans>Off</Trans>}
+                    checked={enabled}
+                    disabled={isPending}
                     onCheckedChange={(enabled) => edit({ enabled })}
                   />
-                  {field.enabled && (
+                  {enabled && (
                     <AmountInput
                       aria-label={amount}
                       className="w-full max-w-56"
-                      value={field.text}
+                      value={text}
                       aria-invalid={showError}
-                      disabled={save.isPending}
+                      disabled={isPending}
                       onChange={(event) => edit({ text: event.target.value })}
-                      // The same amount typed another way ("10.00") is only known to be an undo once typing ends.
-                      onBlur={() => {
-                        if (
-                          saved.enabled &&
-                          parseDollarsToCents(field.text, Number.MAX_SAFE_INTEGER) === settings[key]
-                        ) {
-                          drop()
-                        } else {
-                          setDraft({ ...draft, [key]: { ...field, blurred: true } })
-                        }
-                      }}
+                      onBlur={blur}
                     />
                   )}
                   {showError && (
@@ -183,25 +109,17 @@ const RollingForm = ({ settings }: { settings: UsageQuotaSettings }) => {
       <p className="text-muted-foreground">
         <Trans>Turning a limit back on counts usage still in that window.</Trans>
       </p>
-      <InlineError error={save.error} />
-      {save.isSuccess && (
+      <InlineError error={error} />
+      {isSuccess && (
         <p role="status">
           <Trans>Rolling limits saved.</Trans>
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={save.isPending}
-          onClick={() => {
-            save.reset()
-            setDraft({})
-          }}
-        >
+        <Button type="button" variant="outline" disabled={isPending} onClick={cancel}>
           <Trans>Cancel</Trans>
         </Button>
-        <Button type="submit" disabled={!canSave} isLoading={save.isPending}>
+        <Button type="submit" disabled={!canSave} isLoading={isPending}>
           <Trans>Save changes</Trans>
         </Button>
       </div>

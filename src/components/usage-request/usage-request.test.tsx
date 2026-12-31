@@ -5,12 +5,12 @@
 import '@testing-library/jest-dom'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createClient } from '@/lib/http'
-import { useMemberUsage } from '@/org/use-member-usage'
+import { refetchIntervalMs, useMemberUsage } from '@/org/use-member-usage'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
-import { onlineManager } from '@tanstack/react-query'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { UsageRequest } from './usage-request'
@@ -157,12 +157,74 @@ describe('UsageRequest', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('checks a pending request again until an admin decides it, then stops', async () => {
+    let status = 'pending'
+    const { calls } = await renderRequest(() => Response.json({ status }))
+    expect(screen.getByRole('status')).toHaveTextContent('Request sent')
+    status = 'available'
+    await act(async () => getClock().tickAsync(refetchIntervalMs))
+    expect(ask()).toBeEnabled()
+    await act(async () => getClock().tickAsync(refetchIntervalMs * 2))
+    expect(calls).toEqual(['GET', 'GET'])
+  })
+
+  it.each([403, 404])('stops checking a pending request once the server refuses it with %i', async (refusal) => {
+    let refused = false
+    const { calls } = await renderRequest(() =>
+      refused ? new Response(null, { status: refusal }) : Response.json({ status: 'pending' }),
+    )
+    refused = true
+    await act(async () => getClock().tickAsync(refetchIntervalMs))
+    expect(screen.queryByRole('status')).toBeNull()
+    await act(async () => getClock().tickAsync(refetchIntervalMs * 2))
+    expect(calls).toEqual(['GET', 'GET'])
+  })
+
+  it('checks a pending request at once while offline instead of pausing it for another account', async () => {
+    const { calls } = await renderRequest(() => Response.json({ status: 'pending' }))
+    onlineManager.setOnline(false)
+    try {
+      await act(async () => getClock().tickAsync(refetchIntervalMs))
+      expect(calls).toEqual(['GET', 'GET'])
+      expect(screen.getByRole('status')).toHaveTextContent('Request sent')
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it.each([403, 404])('hides the request if submission returns %i', async (status) => {
     await renderRequest((method) => (method === 'GET' ? available() : new Response(null, { status })))
     fireEvent.click(ask())
     await settle()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([403, 404])('keeps the request hidden when a status check answers after a %i submission', async (status) => {
+    const late = Promise.withResolvers<Response>()
+    let checks = 0
+    await renderRequest((method) => {
+      if (method === 'POST') {
+        return new Response(null, { status })
+      }
+      checks += 1
+      return checks === 1 ? available() : late.promise
+    })
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await settle()
+    expect(checks).toBe(2)
+    try {
+      fireEvent.click(ask())
+      await settle()
+      late.resolve(available())
+      await settle()
+      expect(screen.queryByRole('button')).toBeNull()
+    } finally {
+      focusManager.setFocused(undefined)
+    }
   })
 
   it('sends a request at once while offline instead of queueing it for later', async () => {

@@ -5,9 +5,12 @@
 import { useHttpClient } from '@/contexts'
 import { HttpError } from '@/lib/http'
 import { getUsageRequestStatus, requestMoreUsage } from '@/org/usage-request'
-import { memberUsageQueryKey } from '@/org/use-member-usage'
+import { memberUsageQueryKey, refetchIntervalMs } from '@/org/use-member-usage'
 import type { UsageRequestStatus } from '@shared/usage-limits'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+/** The server says this member can't ask at all. */
+const isRefusal = (error: unknown) => error instanceof HttpError && [403, 404].includes(error.response.status)
 
 /** Share eligibility and in-flight submissions between the account menu and chat. */
 export const useUsageRequestState = (cloudUrl: string, userId: string, reached: boolean) => {
@@ -19,6 +22,11 @@ export const useUsageRequestState = (cloudUrl: string, userId: string, reached: 
     queryKey,
     enabled: reached,
     queryFn: () => getUsageRequestStatus(httpClient),
+    // An admin decides a sent request elsewhere: check again until it stops being pending.
+    refetchInterval: (query) =>
+      query.state.data?.status === 'pending' && !isRefusal(query.state.error) ? refetchIntervalMs : false,
+    // Run now or fail now: a check paused offline could resume after another account signs in.
+    networkMode: 'offlineFirst',
     retry: false,
   })
   const sending = useIsMutating({ mutationKey: queryKey }) > 0
@@ -31,11 +39,13 @@ export const useUsageRequestState = (cloudUrl: string, userId: string, reached: 
       client.setQueryData<UsageRequestStatus>(queryKey, { status: 'pending' })
       void client.invalidateQueries({ queryKey: usageKey })
     },
-    onError: (error) => {
+    onError: async (error) => {
       if (!(error instanceof HttpError)) {
         return
       }
       if ([403, 404, 409].includes(error.response.status)) {
+        // A status check still in flight would put back what the server just refused.
+        await client.cancelQueries({ queryKey, exact: true })
         client.setQueryData<UsageRequestStatus>(queryKey, { status: 'unavailable' })
       }
       if (error.response.status === 409) {
@@ -46,7 +56,7 @@ export const useUsageRequestState = (cloudUrl: string, userId: string, reached: 
 
   const belowLimit = request.error instanceof HttpError && request.error.response.status === 409
   // A failed refetch keeps a sent request shown as sent, unless the server says this member can't ask at all.
-  const refused = status.error instanceof HttpError && [403, 404].includes(status.error.response.status)
+  const refused = isRefusal(status.error)
   const known = status.isSuccess || (status.data?.status === 'pending' && !refused)
   return {
     status: reached && known && status.data ? status.data.status : 'unavailable',

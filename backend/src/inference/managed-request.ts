@@ -3,12 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { invokeObserverSafely } from '@/utils/streaming'
-import type { LanguageModelUsage } from 'ai'
+import type { ErrorHandler, LanguageModelUsage } from 'ai'
 import type { Context } from 'elysia'
 import { logInferenceSafely, type InferenceLogger, type InferenceProvider } from './client'
 import {
   checkManagedInferenceAdmission,
-  getInferenceQuotaLimits,
   memberMonthlyLimitCents,
   recordInferenceUsage,
   releaseInferenceHold,
@@ -50,7 +49,6 @@ export type ManagedRequestUser = { id: string; isAnonymous?: boolean | null }
 
 type AdmitManagedRequestOptions = {
   database: InferenceLedgerDatabase
-  settings: Parameters<typeof getInferenceQuotaLimits>[0]
   identity: ManagedInferenceIdentity
   user: ManagedRequestUser
   /** Where the member's monthly usage limit is read, as a third window beside the rolling ones. */
@@ -79,7 +77,6 @@ type AdmitManagedRequestOptions = {
  */
 export const admitManagedRequest = async ({
   database,
-  settings,
   identity,
   user,
   usageLimits,
@@ -94,9 +91,9 @@ export const admitManagedRequest = async ({
     database,
     identity,
     user.id,
-    getInferenceQuotaLimits(settings, user.isAnonymous === true),
+    user.isAnonymous === true,
     { id: eventId, maxCostNanoUsd },
-    () => memberMonthlyLimitCents(usageLimits, user.id),
+    async () => (user.isAnonymous === true ? null : memberMonthlyLimitCents(usageLimits, user.id)),
   )
   if (admission.outcome === 'price-unavailable') {
     logger?.error?.({ event: 'inference_price_unavailable', ...identity }, 'Inference price unavailable')
@@ -123,7 +120,7 @@ export type UsageTelemetry = {
   onUsageRecording?: () => void
   onUsageRecorded?: (outcome: Awaited<ReturnType<typeof recordInferenceUsage>>) => void
   onUsageMissing: () => void
-  onUsageError: (error: unknown) => void
+  onUsageError: ErrorHandler
 }
 
 type UsageTelemetryOptions = {
@@ -226,7 +223,7 @@ export const createUsageCallbacks = ({
     invokeObserverSafely(() => telemetry.onUsageRecorded?.(outcome))
   },
   onUsageMissing: () => invokeObserverSafely(telemetry.onUsageMissing),
-  onUsageError: (error: unknown) => invokeObserverSafely(() => telemetry.onUsageError(error)),
+  onUsageError: (error: Parameters<ErrorHandler>[0]) => invokeObserverSafely(() => telemetry.onUsageError(error)),
   release: async () => {
     openHolds.delete(eventId)
     try {

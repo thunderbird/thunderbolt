@@ -7,6 +7,7 @@ import { getFormatters } from '@/i18n/format'
 import { getClock } from '@/testing-library'
 import type { UsageEvent, UsageLimitPage, UsageMemberRow, UsageReport } from '@shared/admin-api'
 import { orgPolicyDefaults } from '@shared/org-policies'
+import { onlineManager } from '@tanstack/react-query'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -103,6 +104,7 @@ const limits: UsageLimitPage = {
 const failure: FakeReply = { status: 500, body: { code: 'INTERNAL' } }
 
 type Replies = Partial<Record<'report' | 'limits', (search: URLSearchParams) => FakeReply>> & {
+  quota?: (request: FakeRequest) => FakeReply | Promise<FakeReply>
   members?: (search: URLSearchParams) => FakeReply | Promise<FakeReply>
 }
 
@@ -118,7 +120,14 @@ const currentUrl = () => new URL(screen.getByLabelText('url').textContent ?? '',
 const renderPage = async (initialEntry = '/admin/usage', replies: Replies = {}) => {
   let policies = orgPolicyDefaults
   const harness = createAdminTestHarness(
-    ({ path, search, method, body }) => {
+    (request) => {
+      const { path, search, method, body } = request
+      if (
+        replies.quota &&
+        (path.startsWith('admin/usage-request') || path === 'admin/usage-quotas' || path === 'admin/usage-resets')
+      ) {
+        return replies.quota(request)
+      }
       switch (path) {
         case 'admin/usage-report':
           return replies.report?.(search) ?? { body: report }
@@ -600,6 +609,401 @@ describe('UsagePage', () => {
     },
   )
 
+  it('saves only changed windows, preserves imported cents and keeps edits after a failed save', async () => {
+    let settings = {
+      anonymousFiveHourCents: Number.MAX_SAFE_INTEGER,
+      anonymousSevenDayCents: null,
+      registeredFiveHourCents: 20,
+      registeredSevenDayCents: null,
+    }
+    let failed = false
+    const { requests } = await renderPage('/admin/usage?tab=settings', {
+      quota: ({ method, body }) => {
+        if (method === 'PATCH') {
+          if (!failed) {
+            failed = true
+            return failure
+          }
+          settings = { ...settings, ...(body as object) }
+        }
+        return { body: settings }
+      },
+    })
+    expect(screen.getByLabelText('Anonymous 5-hour limit in dollars')).toHaveValue('90071992547409.91')
+    const toggle = screen.getByRole('switch', { name: 'Anonymous users, last 7 days' })
+    fireEvent.click(toggle)
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    const input = screen.getByLabelText('Anonymous 7-day limit in dollars')
+    fireEvent.change(input, { target: { value: '1.123' } })
+    expect(screen.getByText('Enter a positive dollar amount with up to two decimal places.')).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: '1,23' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Registered users, last 5 hours' }))
+    fireEvent.click(save)
+    await flush()
+    expect(input).toHaveValue('1,23')
+    fireEvent.click(save)
+    await flush()
+    expect(screen.getByText('Rolling limits saved.')).toBeInTheDocument()
+    expect(requests.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual(
+      Array(2).fill({ anonymousSevenDayCents: 123, registeredFiveHourCents: null }),
+    )
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(toggle).toBeChecked()
+    expect(save).toBeDisabled()
+  })
+  it.each(['10', '10.00'])("leaves another admin's newer value alone after an edit is undone as %s", async (undo) => {
+    let settings = {
+      anonymousFiveHourCents: null,
+      anonymousSevenDayCents: null,
+      registeredFiveHourCents: 1000,
+      registeredSevenDayCents: null,
+    }
+    const { requests, queryClient } = await renderPage('/admin/usage?tab=settings', {
+      quota: ({ method, body }) => {
+        if (method === 'PATCH') {
+          settings = { ...settings, ...(body as object) }
+        }
+        return { body: settings }
+      },
+    })
+    const input = screen.getByLabelText('Registered 5-hour limit in dollars')
+    fireEvent.change(input, { target: { value: '12' } })
+    fireEvent.change(input, { target: { value: undo } })
+    fireEvent.blur(input)
+
+    settings = { ...settings, registeredFiveHourCents: 1500 }
+    void queryClient.invalidateQueries()
+    await flush()
+    expect(input).toHaveValue('15')
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Anonymous users, last 5 hours' }))
+    fireEvent.change(screen.getByLabelText('Anonymous 5-hour limit in dollars'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await flush()
+    expect(requests.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual([{ anonymousFiveHourCents: 100 }])
+  })
+  it.each(['', 'abc'])('keeps a newly turned on window and its error after leaving it as "%s"', async (text) => {
+    const off = {
+      anonymousFiveHourCents: null,
+      anonymousSevenDayCents: null,
+      registeredFiveHourCents: null,
+      registeredSevenDayCents: null,
+    }
+    await renderPage('/admin/usage?tab=settings', { quota: () => ({ body: off }) })
+    const toggle = screen.getByRole('switch', { name: 'Anonymous users, last 7 days' })
+    fireEvent.click(toggle)
+    const input = screen.getByLabelText('Anonymous 7-day limit in dollars')
+    fireEvent.change(input, { target: { value: text } })
+    fireEvent.blur(input)
+    expect(toggle).toBeChecked()
+    expect(screen.getByText('Enter a positive dollar amount with up to two decimal places.')).toBeInTheDocument()
+  })
+  it('blocks Save without an error right after a window is turned on', async () => {
+    const off = {
+      anonymousFiveHourCents: null,
+      anonymousSevenDayCents: null,
+      registeredFiveHourCents: null,
+      registeredSevenDayCents: null,
+    }
+    await renderPage('/admin/usage?tab=settings', { quota: () => ({ body: off }) })
+    fireEvent.click(screen.getByRole('switch', { name: 'Anonymous users, last 7 days' }))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Anonymous 7-day limit in dollars')).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+  it('saves limits at once while offline instead of queueing them for later', async () => {
+    const { requests } = await renderPage('/admin/usage?tab=settings', {
+      quota: ({ method }) =>
+        method === 'PATCH'
+          ? failure
+          : {
+              body: {
+                anonymousFiveHourCents: 10,
+                anonymousSevenDayCents: null,
+                registeredFiveHourCents: null,
+                registeredSevenDayCents: null,
+              },
+            },
+    })
+    fireEvent.change(screen.getByLabelText('Anonymous 5-hour limit in dollars'), { target: { value: '2' } })
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+      await flush()
+      expect(requestsTo(requests, 'admin/usage-quotas').filter(({ method }) => method === 'PATCH')).toHaveLength(1)
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+  it('sends a reset at once while offline instead of queueing it for later', async () => {
+    const { requests } = await renderPage('/admin/usage?tab=settings', {
+      quota: ({ method }) => (method === 'POST' ? failure : { body: {} }),
+    })
+    fireEvent.click(screen.getByRole('button', { name: "Reset everyone's quota" }))
+    const dialog = within(screen.getByRole('alertdialog'))
+    fireEvent.click(dialog.getByRole('radio', { name: 'All limits' }))
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.click(dialog.getByRole('button', { name: 'Reset quota' }))
+      await flush()
+      expect(requestsTo(requests, 'admin/usage-resets')).toHaveLength(1)
+      expect(dialog.getByRole('alert')).toBeInTheDocument()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+  it('requires a window for an organization-wide reset and stays open and disabled while it runs', async () => {
+    const pending = Promise.withResolvers<FakeReply>()
+    const { requests } = await renderPage('/admin/usage?tab=settings', {
+      quota: ({ method }) => (method === 'POST' ? pending.promise : failure),
+    })
+    fireEvent.click(screen.getByRole('button', { name: "Reset everyone's quota" }))
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Reset quota for all registered users?' }))
+    const confirm = dialog.getByRole('button', { name: 'Reset quota' })
+    expect(confirm).toBeDisabled()
+    fireEvent.click(dialog.getByRole('radio', { name: 'All limits' }))
+    fireEvent.click(confirm)
+    await flush()
+    expect(confirm).toBeDisabled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    fireEvent.keyDown(confirm, { key: 'Escape' })
+    await flush()
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    pending.resolve({ status: 204 })
+    await flush()
+    expect(requestsTo(requests, 'admin/usage-resets').map((r) => r.body)).toEqual([
+      { target: { kind: 'organization' }, window: 'all' },
+    ])
+    expect(screen.getByText('Quota reset for all registered users.')).toBeInTheDocument()
+  })
+  it.each(['5h', '7d', 'month', 'dismiss'])('refreshes the list after resolving a request (%s)', async (action) => {
+    let resolved = false
+    const row = memberRow(1, {
+      monthToDateNanoUsd: '9000000000',
+      monthQuotaNanoUsd: '2500000000',
+      limit: { memberCents: 200, group: null },
+    })
+    const response = Promise.withResolvers<FakeReply>()
+    const { requests } = await renderPage('/admin/usage?tab=limits', {
+      members: () => ({ body: { members: [row], nextCursor: null } }),
+      quota: ({ method, path, search }) => {
+        if (path === 'admin/usage-quotas') {
+          return { body: { registeredFiveHourCents: 500, registeredSevenDayCents: null } }
+        }
+        if (method === 'POST') {
+          resolved = true
+          return response.promise
+        }
+        if (!resolved && !search.has('cursor')) {
+          return { body: { items: [], nextCursor: 'second' } }
+        }
+        return {
+          body: {
+            items: resolved
+              ? []
+              : [
+                  {
+                    id: 'req',
+                    member: row.member,
+                    window: action === 'dismiss' ? 'month' : action,
+                    createdAt: event.createdAt,
+                  },
+                ],
+            nextCursor: null,
+          },
+        }
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Review request from Member 1' }))
+    await flush()
+    const dialog = within(screen.getByRole('dialog', { name: 'Usage request from Member 1' }))
+    expect(dialog.getByText('$2.50 of $2')).toBeInTheDocument()
+    expect(dialog.getByRole('link', { name: 'View usage' })).toHaveAttribute('href', '/admin/usage?userId=u1')
+    if (action === 'month') {
+      const input = dialog.getByLabelText('New limit in dollars')
+      fireEvent.change(input, { target: { value: '2.50' } })
+      expect(dialog.getByRole('button', { name: 'Raise limit' })).toBeDisabled()
+      fireEvent.change(input, { target: { value: '2,51' } })
+    } else if (action !== 'dismiss') {
+      expect(dialog.queryByRole('textbox')).toBeNull()
+      expect(
+        dialog.getByText(action === '5h' ? 'This member is below the limit again.' : 'This limit is off.'),
+      ).toBeInTheDocument()
+    }
+    const decision = dialog.getByRole('button', {
+      name: action === 'month' ? 'Raise limit' : action === 'dismiss' ? 'Dismiss request' : 'Reset quota',
+    })
+    const dismiss = dialog.getByRole('button', { name: 'Dismiss request' })
+    fireEvent.click(decision)
+    await flush()
+    expect(decision).toBeDisabled()
+    expect(dismiss).toBeDisabled()
+    fireEvent.click(decision)
+    fireEvent.click(dismiss)
+    await flush()
+    expect(requestsTo(requests, 'admin/usage-requests/req/resolve')).toHaveLength(1)
+    response.resolve({ status: 204 })
+    await flush()
+    expect(requestsTo(requests, 'admin/usage-requests/req/resolve').map((r) => r.body)).toEqual([
+      action === 'month'
+        ? { action: 'raise', limitCents: 251 }
+        : { action: action === 'dismiss' ? 'dismiss' : 'reset' },
+    ])
+    expect(screen.getByText('No open requests.')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        action === 'month'
+          ? 'Limit raised.'
+          : action === 'dismiss'
+            ? 'Request dismissed.'
+            : 'Quota reset for Member 1.',
+      ),
+    ).toBeInTheDocument()
+  })
+  it('refreshes the request and the meter after a stale resolution', async () => {
+    let stale = false
+    const { requests } = await renderPage('/admin/usage?tab=limits', {
+      quota: ({ method }) => {
+        if (method === 'POST') {
+          stale = true
+          return { status: 409, body: { code: 'USAGE_LIMIT_CHANGED' } }
+        }
+        return {
+          body: {
+            items: [{ id: 'req', member: members[0].member, window: 'month', createdAt: event.createdAt }],
+            nextCursor: null,
+          },
+        }
+      },
+      members: () => ({
+        body: {
+          members: [
+            memberRow(1, { limit: { memberCents: 10, group: null }, monthQuotaNanoUsd: stale ? '0' : '500000000' }),
+          ],
+          nextCursor: null,
+        },
+      }),
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Review request from Member 1' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('New limit in dollars'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Raise limit' }))
+    await flush()
+    expect(screen.getByText('This member is below the limit again.')).toBeInTheDocument()
+    expect(requestsTo(requests, 'admin/usage-requests')).toHaveLength(2)
+    expect(requestsTo(requests, 'admin/usage-members')).toHaveLength(2)
+  })
+  it.each([
+    [409, 'USAGE_REQUEST_RESOLVED', 'Another admin has already resolved this usage request.'],
+    [404, 'USAGE_REQUEST_NOT_FOUND', 'This usage request no longer exists.'],
+  ])('keeps the reason on screen when a refused request leaves the list (%i)', async (status, code, message) => {
+    let gone = false
+    await renderPage('/admin/usage?tab=limits', {
+      quota: ({ method }) => {
+        if (method === 'POST') {
+          gone = true
+          return { status, body: { code } }
+        }
+        const items = gone
+          ? []
+          : [{ id: 'req', member: members[0].member, window: 'month', createdAt: event.createdAt }]
+        return { body: { items, nextCursor: null } }
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Review request from Member 1' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss request' }))
+    await flush()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(message)).toBeInTheDocument()
+  })
+  it('keeps the opened request on screen when a refetch drops it from the list', async () => {
+    let gone = false
+    const { queryClient } = await renderPage('/admin/usage?tab=limits', {
+      quota: () => ({
+        body: {
+          items: gone ? [] : [{ id: 'req', member: members[0].member, window: 'month', createdAt: event.createdAt }],
+          nextCursor: null,
+        },
+      }),
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Review request from Member 1' }))
+    await flush()
+
+    gone = true
+    void queryClient.invalidateQueries()
+    await flush()
+
+    expect(screen.getByText('No open requests.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Usage request from Member 1' })).toBeInTheDocument()
+  })
+  it('sends a decision at once while offline instead of queueing it for later', async () => {
+    const { requests } = await renderPage('/admin/usage?tab=limits', {
+      quota: ({ method }) =>
+        method === 'POST'
+          ? failure
+          : {
+              body: {
+                items: [{ id: 'req', member: members[0].member, window: 'month', createdAt: event.createdAt }],
+                nextCursor: null,
+              },
+            },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Review request from Member 1' }))
+    await flush()
+    const dialog = within(screen.getByRole('dialog'))
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.click(dialog.getByRole('button', { name: 'Dismiss request' }))
+      await flush()
+      expect(requestsTo(requests, 'admin/usage-requests/req/resolve')).toHaveLength(1)
+      expect(dialog.getByRole('alert')).toBeInTheDocument()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+  it('keeps full spend on unlimited rows and uses the counted amount for limited rows', async () => {
+    const spend = { monthQuotaNanoUsd: '0', monthToDateNanoUsd: '3200000000' }
+    await renderPage('/admin/usage?tab=members', {
+      members: () => ({
+        body: {
+          members: [memberRow(1, { ...spend, limit: { memberCents: 100, group: null } }), memberRow(2, spend)],
+          nextCursor: null,
+        },
+      }),
+    })
+    expect(screen.getByText('Monthly limit used')).toBeInTheDocument()
+    const limited = within(screen.getByRole('link', { name: /Member 1/ }))
+    expect(limited.getByText('$0.00 of $1')).toBeInTheDocument()
+    expect(limited.getByText('$0.90')).toBeInTheDocument()
+    expect(limited.queryByText('Limit reached')).toBeNull()
+    const unlimited = within(screen.getByRole('link', { name: /Member 2/ }))
+    expect(unlimited.getByText('$3.20')).toBeInTheDocument()
+    expect(unlimited.getByText('No limit')).toBeInTheDocument()
+  })
+  it('retries requests independently of saved limits on a phone', async () => {
+    forceMobileViewport()
+    try {
+      let retry = false
+      const { requests } = await renderPage('/admin/usage?tab=limits', {
+        quota: () => (retry ? { body: { items: [], nextCursor: null } } : failure),
+      })
+      expect(screen.getByRole('list', { name: 'Group limits' })).toBeInTheDocument()
+      retry = true
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await flush()
+      expect(screen.getByText('No open requests.')).toBeInTheDocument()
+      expect(requestsTo(requests, 'admin/usage-limits')).toHaveLength(2)
+    } finally {
+      restoreViewport()
+    }
+  })
   it('turns member visibility on with one policy change', async () => {
     const { requests } = await renderPage('/admin/usage?tab=settings')
 

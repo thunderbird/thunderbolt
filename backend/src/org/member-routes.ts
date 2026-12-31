@@ -7,6 +7,7 @@ import { createAuthMacro } from '@/auth/elysia-plugin'
 import type { db as DbType } from '@/db/client'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { getMemberUsage } from '@/inference/member-usage'
+import { createUsageRequestRoutes } from '@/inference/usage-requests'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberUsageResponse } from '@shared/usage-limits'
@@ -25,6 +26,7 @@ import { listMemberSkills } from './skills'
  */
 export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
   new Elysia({ name: 'org-member-routes' })
+    .use(createUsageRequestRoutes(auth, database))
     .onError(safeErrorHandler)
     .use(createAuthMacro(auth))
     .get(

@@ -72,24 +72,23 @@ To add it back, open **New Connection**, choose the name under **Add back** and 
 
 ### Spend limits
 
-Every deployment-provided request is priced and checked against two rolling windows before it reaches a provider. Limits are whole cents of estimated spend, per account.
+The server checks the price of every managed chat request, including calls to built-in models, models an admin adds and the hosted agent's model. In **Admin → Usage → Settings**, set separate amounts per account for the last 5 hours and the last 7 days. Both windows move continuously. You can turn each window on or off independently for anonymous and registered users. [New installations](./configuration.md#spending-limits) start with all four limits off. Set anonymous limits before admitting visitors.
 
-| Variable                              | Default | Applies to                        |
-| ------------------------------------- | ------- | --------------------------------- |
-| `INFERENCE_QUOTA_ANONYMOUS_5H_CENTS`  | `10`    | An anonymous session, any 5 hours |
-| `INFERENCE_QUOTA_ANONYMOUS_7D_CENTS`  | `60`    | An anonymous session, any 7 days  |
-| `INFERENCE_QUOTA_REGISTERED_5H_CENTS` | `1500`  | A signed-in account, any 5 hours  |
-| `INFERENCE_QUOTA_REGISTERED_7D_CENTS` | `7500`  | A signed-in account, any 7 days   |
+A [monthly limit](../admin/organization-resources.md#usage-limits) can also apply to a member. It includes managed models and organization agents. Members who reach a limit can select **Ask for more** in chat. They can still use their own keys and personal endpoints.
 
-Anonymous sessions get far less because they cost an attacker nothing to create.
+The database stores estimated token prices. Check your provider's bill for actual costs.
 
-Windows roll continuously, with no monthly reset and no top-up. A user over the limit sees "AI usage limit reached" with the window named, and can keep using their own keys and any custom endpoint. The per-token prices used for this accounting are seeded into your database when you run the release's migrations. Don't treat those figures as an invoice. They approximate provider list prices; read your provider's own billing for what you owe.
+Before a request starts, the server reserves its estimated maximum cost. If a limit applies, the server reserves at most the smallest amount left across the enabled limits. This reservation is called a hold. All API instances share holds.
 
-While a request runs, the server holds the most it could cost, capped at what is left of the limit. This hold counts against the limit. Requests that start at the same time, on one API instance or several, cannot spend past the limit together: a request starts beside others only if its whole maximum cost fits. When a request finishes, its real cost replaces the hold. Nothing is charged for a request that never reaches the provider or that the provider refuses. If usage never arrives, the hold stays charged and the server logs `inference_usage_missing`. A restart or deploy charges nothing for the requests it cuts off. Maximum costs are large, so a small limit like the anonymous default allows one request at a time. That request can go past the limit by up to its own cost, and the next is refused. Pressing Stop on a built-in model still charges the whole answer, because the server reads the response to the end. On a model from a connection an admin added, Stop ends the provider call and charges an estimate of what had streamed, or nothing if no output had.
+In each window that counts a running request's hold, another request can start only if its full estimated cost fits. A single request can still take spending past a limit. The server then refuses new requests until spending falls below that limit.
+
+The reported cost replaces the hold when the request finishes. A request that never reaches the provider costs nothing. The server also releases the hold if the provider refuses the request without reporting usage. If a successful response lacks usage data, the server keeps the hold as the charge and logs `inference_usage_missing`. During a graceful shutdown the server releases holds for requests it interrupts. A crash can leave those holds in place.
+
+On a built-in model, pressing Stop still charges the whole answer because the server reads the response to the end. On a model from a connection an admin added, Stop ends the provider call. The server estimates the cost of what streamed so far and charges nothing if there was no output.
 
 Your server cannot read requests sent to confidential models, so it asks the Tinfoil enclave for their token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
 
-Bring-your-own-key and custom-endpoint traffic is never counted.
+Requests made with a user's own key or through a custom endpoint they added themselves do not count.
 
 ### Model prices
 
@@ -212,14 +211,14 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" https://your-host/v1/health/mo
 
 ## Troubleshooting
 
-| Symptom                                                 | Likely cause                                                                                                                        |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| A deployment-provided model fails on every message      | Its connection is missing, off or has no key. Check **Admin → Connections**. A key set in the env after the first import is ignored |
-| A built-in model is missing from every picker           | An admin turned it off or removed it under **Admin → Models**, or its connection is off or removed                                  |
-| "AI usage limit reached"                                | A rolling spend window is exhausted. Raise the `INFERENCE_QUOTA_*` value or wait for the window to roll                             |
-| A model shows "API key not configured"                  | A bring-your-own-key model with no key on this device. Keys do not sync, so this is expected on a second device                     |
-| Test Connection fails with a key set                    | The provider rejected the key, or the address is wrong. Give an OpenAI-compatible server its root address and let the app add `/v1` |
-| A custom endpoint works on desktop but not in a browser | It is on a private address or plain HTTP. See the reachability table above                                                          |
-| Confidential models erroring after a provider outage    | The app could not verify the enclave. Retry, then check `/v1/health/models`                                                         |
+| Symptom                                                 | Likely cause                                                                                                                                                                                |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A deployment-provided model fails on every message      | Its connection is missing, off or has no key. Check **Admin → Connections**. A key set in the env after the first import is ignored                                                         |
+| A built-in model is missing from every picker           | An admin turned it off or removed it under **Admin → Models**, or its connection is off or removed                                                                                          |
+| "AI usage limit reached"                                | The user reached a 5-hour, 7-day or monthly spending limit, named in chat. Members can select **Ask for more**. An admin can reset their quota or change the limits under **Admin → Usage** |
+| A model shows "API key not configured"                  | A bring-your-own-key model with no key on this device. Keys do not sync, so this is expected on a second device                                                                             |
+| Test Connection fails with a key set                    | The provider rejected the key, or the address is wrong. Give an OpenAI-compatible server its root address and let the app add `/v1`                                                         |
+| A custom endpoint works on desktop but not in a browser | It is on a private address or plain HTTP. See the reachability table above                                                                                                                  |
+| Confidential models erroring after a provider outage    | The app could not verify the enclave. Retry, then check `/v1/health/models`                                                                                                                 |
 
 See [Configuration](./configuration.md) for every setting named on this page.

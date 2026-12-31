@@ -9,6 +9,7 @@
  */
 
 import type { IdentityProviderVendor } from './identity-provider-vendor'
+import type { UsageWindow } from './usage-limits'
 
 /** An ISO 8601 timestamp, as JSON carries a `Date`. */
 export type Timestamp = string
@@ -92,6 +93,11 @@ export type AdminErrorCode =
   | 'WAITLIST_REQUEST_NOT_FOUND'
   | 'WAITLIST_REQUEST_NOT_PENDING'
   | 'WAITLIST_APPROVAL_EMAIL_FAILED'
+  // Usage
+  | 'USAGE_QUOTA_UNAVAILABLE'
+  | 'USAGE_REQUEST_NOT_FOUND'
+  | 'USAGE_REQUEST_RESOLVED'
+  | 'USAGE_LIMIT_CHANGED'
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
   // Admin API keys
@@ -588,6 +594,9 @@ export const auditActions = [
   'org_resource_grant.deleted',
   'org_resource.access_denied',
   'usage_limit.updated',
+  'usage_quota.updated',
+  'usage_quota.reset',
+  'usage_request.resolved',
   // Audit administration
   'audit.read_bulk',
   'audit.exported',
@@ -727,8 +736,10 @@ export type UsageMemberRow = {
   inputTokens: number
   outputTokens: number
   costNanoUsd: string
-  /** Spend since the start of the current UTC month, whatever the window. Holds count, as enforcement counts them. */
+  /** Total spend this UTC month, including holds and usage before a reset. */
   monthToDateNanoUsd: string
+  /** Spend that counts toward the monthly limit. Use monthToDateNanoUsd if the server omits this field. */
+  monthQuotaNanoUsd?: string
   limit: MemberUsageLimit
   /** The last 5 hours; null when no 5-hour limit applies or the member spent nothing on managed models in 7 days. */
   fiveHour: RollingUsage | null
@@ -766,3 +777,34 @@ export type SetUsageLimitBody = { target: UsageLimitTarget; monthlyLimitCents: n
  * each one's own limit with null. All or nothing: one id that is not a member refuses the whole change.
  */
 export type SetMemberUsageLimitsBody = { userIds: string[]; monthlyLimitCents: number | null }
+
+/** Each rolling limit applies per account. Null turns off just that window. */
+export type UsageQuotaSettings = {
+  anonymousFiveHourCents: number | null
+  anonymousSevenDayCents: number | null
+  registeredFiveHourCents: number | null
+  registeredSevenDayCents: number | null
+}
+
+/** An organization-wide reset requires an explicit organization target. */
+export type ResetUsageQuotaBody = {
+  target: { kind: 'member'; userId: string } | { kind: 'organization' }
+  window: UsageWindow | 'all'
+}
+
+/** A member's open request for more usage. */
+export type UsageRequest = {
+  id: string
+  member: UsageMemberRow['member']
+  window: UsageWindow
+  createdAt: Timestamp
+}
+
+/**
+ * The request identifies the member and the window. An admin can raise the member's monthly limit or reset
+ * their 5-hour or 7-day window. A reset leaves the shared rolling limit unchanged.
+ */
+export type ResolveUsageRequestBody =
+  | { action: 'raise'; limitCents: number }
+  | { action: 'reset' }
+  | { action: 'dismiss' }

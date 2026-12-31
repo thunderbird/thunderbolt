@@ -15,6 +15,7 @@ import { emailColorsFor } from './email-layout'
 import { InvitationEmail, invitationSubject } from './invitation'
 import { MagicLinkEmail, magicLinkSubject } from './magic-link'
 import { SecurityCodeEmail } from './security-code'
+import { UsageRequestEmail, usageRequestSubject } from './usage-request'
 import { WaitlistJoinedEmail, waitlistJoinedSubject } from './waitlist-joined'
 import { WaitlistNotReadyEmail, waitlistNotReadySubject } from './waitlist-not-ready'
 import { WaitlistReminderEmail, waitlistReminderSubject } from './waitlist-reminder'
@@ -131,8 +132,26 @@ describe('email rendering', () => {
     })
   })
 
+  it('escapes the requester address and localizes the usage review link', async () => {
+    const review = (locale: AppLocale) =>
+      renderCopy(
+        <UsageRequestEmail
+          {...UsageRequestEmail.PreviewProps}
+          i18n={getEmailI18n(locale)}
+          email="<member>@example.com"
+        />,
+      )
+    const html = await review('en')
+    expect(html).toContain('&lt;member&gt;@example.com has asked for more usage.')
+    expect(html).toContain('href="https://example.com/admin/usage?tab=limits"')
+    expect(html).toContain('Review usage requests')
+    expect(html).toContain(usageRequestSubject(getEmailI18n('en')))
+    expect(await review('en-XA')).not.toContain('Review usage requests')
+  })
+
   it.each([
     ['invitation', invitationSubject],
+    ['usage request', usageRequestSubject],
     ['magic link', magicLinkSubject],
     ['waitlist joined', waitlistJoinedSubject],
     ['waitlist not ready', waitlistNotReadySubject],

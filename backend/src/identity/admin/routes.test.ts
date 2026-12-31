@@ -38,6 +38,16 @@ import { envSsoConnectionId } from '../sso-connections'
 import { clearSettingsCache } from '@/config/settings'
 import { blockMember, getBreakGlassStatus, revokeMemberRole } from './members'
 import { purgeMember } from '../purge'
+import type {
+  AdminMemberWithWarning,
+  CreateSsoConnectionBody,
+  Invitation,
+  Page,
+  UpdateSsoConnectionBody,
+} from '@shared/admin-api'
+import { z } from 'zod'
+
+type AdminInput = Partial<Record<string, z.core.util.JSONType>>
 
 const orgId = getCurrentOrganizationId()
 
@@ -52,7 +62,7 @@ const oidcBody = (providerId: string) => ({
  * routes the app registers, so a new admin route can't skip the 403 checks.
  */
 /** `query` is sent with the call, for a route whose query is validated before the admin check. */
-const adminRoutes: { method: string; path: string; body?: unknown; query?: string }[] = [
+const adminRoutes: { method: string; path: string; body?: AdminInput; query?: string }[] = [
   { method: 'GET', path: '/v1/admin/api-keys' },
   { method: 'POST', path: '/v1/admin/api-keys', body: { name: 'Deploy bot' } },
   { method: 'DELETE', path: '/v1/admin/api-keys/:keyId' },
@@ -62,6 +72,11 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'GET', path: '/v1/admin/usage-totals' },
   { method: 'GET', path: '/v1/admin/usage-report' },
   { method: 'GET', path: '/v1/admin/usage-members' },
+  { method: 'GET', path: '/v1/admin/usage-quotas' },
+  { method: 'PATCH', path: '/v1/admin/usage-quotas', body: { registeredFiveHourCents: 10 } },
+  { method: 'POST', path: '/v1/admin/usage-resets', body: { target: { kind: 'organization' }, window: '5h' } },
+  { method: 'GET', path: '/v1/admin/usage-requests' },
+  { method: 'POST', path: '/v1/admin/usage-requests/:requestId/resolve', body: { action: 'dismiss' } },
   { method: 'GET', path: '/v1/admin/usage-limits' },
   {
     method: 'PUT',
@@ -195,7 +210,7 @@ describe('admin API', () => {
     await harness.cleanup()
   })
 
-  const call = (method: string, path: string, body?: unknown, headers = authHeaders(harness.bearerToken)) =>
+  const call = (method: string, path: string, body?: AdminInput, headers = authHeaders(harness.bearerToken)) =>
     harness.app.handle(
       new Request(`http://localhost${path}`, {
         method,
@@ -204,7 +219,7 @@ describe('admin API', () => {
       }),
     )
 
-  const json = async <T = Record<string, unknown>>(response: Response) => (await response.json()) as T
+  const json = async <T>(response: Response): Promise<T> => response.json()
 
   const membershipOf = async (userId: string) => {
     const [row] = await harness.db.select().from(orgMembership).where(eq(orgMembership.userId, userId))
@@ -557,7 +572,9 @@ describe('admin API', () => {
         })
         expect(await events('member.role_granted')).toMatchObject([{ targetId: other, metadata: { role: 'admin' } }])
 
-        const revokedOther = await json(await call('DELETE', `/v1/admin/members/${other}/roles/admin`))
+        const revokedOther = await json<AdminMemberWithWarning>(
+          await call('DELETE', `/v1/admin/members/${other}/roles/admin`),
+        )
         expect(revokedOther).toMatchObject({ roles: [] })
         expect(revokedOther.warning).toBeUndefined()
 
@@ -1195,7 +1212,7 @@ describe('admin API', () => {
         const created = await json<{ id: string }>(
           await call('POST', '/v1/admin/invitations', { email: 'Contractor@Example.org' }),
         )
-        const page = await json<{ items: Record<string, unknown>[] }>(await call('GET', '/v1/admin/invitations'))
+        const page = await json<Page<Invitation>>(await call('GET', '/v1/admin/invitations'))
         expect(page.items).toMatchObject([{ id: created.id, email: 'contractor@example.org', status: 'pending' }])
         expect(page.items[0]).not.toHaveProperty('tokenHash')
 
@@ -1536,15 +1553,15 @@ describe('admin API', () => {
           },
         })
 
-        const create = async (body: unknown) =>
+        const create = async (body: CreateSsoConnectionBody) =>
           (await json<{ id: string }>(await call('POST', '/v1/admin/connections/sso', body))).id
 
         const storedConfig = async (providerId: string) => {
           const [row] = await harness.db.select().from(ssoProvider).where(eq(ssoProvider.providerId, providerId))
-          return JSON.parse((row.oidcConfig ?? row.samlConfig)!) as Record<string, unknown>
+          return z.record(z.string(), z.json()).parse(JSON.parse((row.oidcConfig ?? row.samlConfig)!))
         }
 
-        const edit = (connectionId: string, body: unknown) =>
+        const edit = (connectionId: string, body: UpdateSsoConnectionBody) =>
           call('PATCH', `/v1/admin/connections/${connectionId}`, body)
 
         const linkAccount = (providerId: string) =>

@@ -4,7 +4,7 @@
 
 /*
  * Monthly usage limits. A member's limit is their own, else the highest limit among their groups, else none. The
- * month is the UTC calendar month, and spend counts every metered turn of the member in it.
+ * month is the UTC calendar month. A reset changes the spend counted against a limit and leaves history intact.
  */
 
 /** The highest limit an admin can set, in cents: $1,000,000 a month. */
@@ -15,6 +15,17 @@ export const usageLimitBulkMaxMembers = 100
 
 /** The share of the limit at which the member's meter turns to a warning. */
 export const usageLimitWarningRatio = 0.8
+
+/** A quota error or request for more usage identifies one of these windows. */
+export const usageWindows = ['5h', '7d', 'month'] as const
+export type UsageWindow = (typeof usageWindows)[number]
+
+/** Admins can raise the monthly limit, reset the rolling window, or dismiss the request. */
+export const usageRequestResolutions = ['raise', 'reset', 'dismiss'] as const
+export type UsageRequestResolution = (typeof usageRequestResolutions)[number]
+
+/** Whether the signed-in member can ask for more, without revealing usage or amounts. */
+export type UsageRequestStatus = { status: 'available' | 'pending' | 'unavailable' }
 
 /**
  * The error body that refuses a turn over the limit: the managed routes answer it with a 429, and the agent sockets
@@ -60,7 +71,7 @@ export type MemberUsage = {
   fiveHour: number | null
   /** Managed inference in the last 7 days. */
   sevenDay: number | null
-  /** Every metered turn this UTC month, org agents included. */
+  /** Share of this UTC month's limit used, including org agent turns. */
   month: number | null
   /** ISO timestamp of the next UTC month start. */
   resetsAt: string

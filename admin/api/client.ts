@@ -37,6 +37,8 @@ import type {
   OrgDomain,
   Page,
   PageQuery,
+  ResetUsageQuotaBody,
+  ResolveUsageRequestBody,
   RotateScimCredentialBody,
   RotateScimCredentialResponse,
   ScimGroup,
@@ -55,10 +57,13 @@ import type {
   UsageMemberQuery,
   UsageMemberRow,
   UsageQuery,
+  UsageQuotaSettings,
   UsageReport,
+  UsageRequest,
   UsageTotals,
   WaitlistRequest,
 } from '@shared/admin-api'
+import { resetUsageQuotaSchema, resolveUsageRequestSchema, usageQuotaPatchSchema } from '@shared/usage-quota-schemas'
 import { createOrgAgentsApi } from './org-agents'
 import { createOrgConnectionsApi } from './org-connections'
 import { createOrgMcpServersApi } from './org-mcp-servers'
@@ -306,6 +311,23 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       },
       set: (body: SetUsageLimitBody) => send(http.put('admin/usage-limits', { json: body })),
       setMembers: (body: SetMemberUsageLimitsBody) => send(http.put('admin/usage-limits/members', { json: body })),
+    },
+    usageQuotas: {
+      get: () => read<UsageQuotaSettings>(http.get('admin/usage-quotas')),
+      update: (body: Partial<UsageQuotaSettings>) =>
+        read<UsageQuotaSettings>(http.patch('admin/usage-quotas', { json: usageQuotaPatchSchema.parse(body) })),
+      reset: (body: ResetUsageQuotaBody) =>
+        send(http.post('admin/usage-resets', { json: resetUsageQuotaSchema.parse(body) })),
+    },
+    usageRequests: {
+      list: (query: PageQuery = {}) =>
+        read<Page<UsageRequest>>(http.get('admin/usage-requests', { searchParams: page(query) })),
+      resolve: (requestId: string, body: ResolveUsageRequestBody) =>
+        send(
+          http.post(`admin/usage-requests/${segment(requestId)}/resolve`, {
+            json: resolveUsageRequestSchema.parse(body),
+          }),
+        ),
     },
     orgPolicies: createOrgPoliciesApi(http, helpers),
     orgConnections: createOrgConnectionsApi(http, helpers),

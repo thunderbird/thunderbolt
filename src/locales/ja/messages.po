@@ -753,9 +753,17 @@ msgstr "3-D グラフ"
 msgid "30 days ago"
 msgstr ""
 
+#: admin/screens/usage/usage-requests.tsx
+msgid "5-hour limit"
+msgstr ""
+
 #: admin/components/usage-limit-meter.tsx
 #: src/components/member-usage-summary.tsx
 msgid "5-hour limit used"
+msgstr ""
+
+#: admin/screens/usage/usage-requests.tsx
+msgid "7-day limit"
 msgstr ""
 
 #: admin/components/usage-limit-meter.tsx
@@ -1357,6 +1365,10 @@ msgstr "すべてのエージェント"
 #~ msgid "All identity providers"
 #~ msgstr ""
 
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "All limits"
+msgstr ""
+
 #: src/layout/sidebar/project-drop-list.tsx
 #: src/projects/index.tsx
 #~ msgid "All projects"
@@ -1478,12 +1490,40 @@ msgstr ""
 msgid "Animals & nature"
 msgstr "動物と自然"
 
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Anonymous 5-hour limit in dollars"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Anonymous 7-day limit in dollars"
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Anonymous Usage Data"
 msgstr "匿名の利用データ"
 
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Anonymous users"
+msgstr ""
+
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Anonymous users are excluded."
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Anonymous users, last 5 hours"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Anonymous users, last 7 days"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "Another admin changed this agent's URL meanwhile. The form now shows their version. Make your changes again."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Another admin has already resolved this usage request."
 msgstr ""
 
 #: admin/screens/members/link-review-panel.tsx
@@ -1694,6 +1734,10 @@ msgstr "確認"
 
 #: src/components/embedded/selection-popover.tsx
 msgid "Ask about this"
+msgstr ""
+
+#: src/components/usage-request/usage-request.tsx
+msgid "Ask for more"
 msgstr ""
 
 #: src/components/chat/chat-prompt-input.tsx
@@ -1993,6 +2037,7 @@ msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
 #: admin/screens/usage-limits/usage-limit-control.tsx
+#: admin/screens/usage/rolling-limits.tsx
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -3631,6 +3676,10 @@ msgstr ""
 msgid "Couldn’t send a new code. Your previous code may no longer work — request another."
 msgstr ""
 
+#: src/components/usage-request/usage-request.tsx
+msgid "Couldn't send your request. Try again."
+msgstr ""
+
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "Couldn't set up the passkey. Please try again."
 msgstr "パスキーを設定できませんでした。もう一度お試しください。"
@@ -3672,6 +3721,10 @@ msgstr "AI への安全な接続を検証できませんでした。通常は一
 #: src/hooks/use-sync-setup.ts
 msgid "Couldn't verify this device's approval. Select Check now to try again, or choose another option below."
 msgstr "このデバイスの承認を確認できませんでした。「今すぐ確認」を選んでもう一度試すか、下の別の方法を選んでください。"
+
+#: admin/components/usage-limit-meter.tsx
+msgid "Counted toward monthly limit"
+msgstr ""
 
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
@@ -4328,6 +4381,10 @@ msgstr ""
 msgid "Dismiss notification"
 msgstr ""
 
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Dismiss request"
+msgstr ""
+
 #: admin/screens/members/members-page.tsx
 msgid "Dismiss the invitation to {removingName}?"
 msgstr ""
@@ -4498,6 +4555,10 @@ msgstr "例: gpt-4-turbo-preview"
 
 #: src/settings/models/add-provider-models.tsx
 msgid "e.g., llama3.3"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Each limit applies to one account. Managed models count toward these limits. Organization agents don't."
 msgstr ""
 
 #: admin/screens/usage-limits/member-limits-dialog.tsx
@@ -4748,6 +4809,10 @@ msgstr ""
 msgid "Enter a name. The agent didn't report one."
 msgstr ""
 
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Enter a positive dollar amount with up to two decimal places."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "Enter a secure URL with no username, password, query or fragment."
 msgstr ""
@@ -4774,6 +4839,7 @@ msgstr ""
 
 #: admin/screens/usage-limits/member-limits-dialog.tsx
 #: admin/screens/usage-limits/usage-limit-control.tsx
+#: admin/screens/usage/review-usage-request.tsx
 msgid "Enter an amount from {minimum} to {maximum}, with at most two decimals."
 msgstr ""
 
@@ -4787,6 +4853,10 @@ msgstr "保存する前に接続をテストするには、API キーを入力�
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
 msgid "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
+msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Enter more than the current limit and the amount already used."
 msgstr ""
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
@@ -6129,11 +6199,15 @@ msgid "Last 30 days"
 msgstr ""
 
 #: admin/components/usage-limit-meter.tsx
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+#: admin/screens/usage/rolling-limits.tsx
 #: src/components/member-usage-summary.tsx
 msgid "Last 5 hours"
 msgstr ""
 
 #: admin/components/usage-limit-meter.tsx
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+#: admin/screens/usage/rolling-limits.tsx
 #: src/components/member-usage-summary.tsx
 msgid "Last 7 days"
 msgstr ""
@@ -6238,6 +6312,10 @@ msgstr "弱い着氷性の雨"
 #: src/components/theme-toggle-group.tsx
 msgid "Light mode"
 msgstr "ライトモード"
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Limit raised."
+msgstr ""
 
 #: admin/components/usage-limit-meter.tsx
 #: src/components/member-usage-summary.tsx
@@ -6889,11 +6967,12 @@ msgid "Month to date"
 msgstr ""
 
 #: admin/screens/usage/usage-member-list.tsx
-msgid "Month to date vs limit"
-msgstr ""
+#~ msgid "Month to date vs limit"
+#~ msgstr ""
 
 #: admin/screens/usage-limits/member-limits-dialog.tsx
 #: admin/screens/usage-limits/usage-this-month.tsx
+#: admin/screens/usage/usage-requests.tsx
 msgid "Monthly limit"
 msgstr ""
 
@@ -6903,6 +6982,7 @@ msgid "Monthly limit in dollars"
 msgstr ""
 
 #: admin/components/usage-limit-meter.tsx
+#: admin/screens/usage/usage-member-list.tsx
 #: src/components/member-usage-summary.tsx
 msgid "Monthly limit used"
 msgstr ""
@@ -7065,6 +7145,10 @@ msgstr "新しいデバイスが待機中"
 
 #: admin/screens/groups/groups-page.tsx
 msgid "New Group"
+msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "New limit in dollars"
 msgstr ""
 
 #: admin/screens/org-models/org-models-page.tsx
@@ -7443,6 +7527,10 @@ msgstr ""
 #~ msgid "No one is in {groupName} yet."
 #~ msgstr ""
 
+#: admin/screens/usage/usage-requests.tsx
+msgid "No open requests."
+msgstr ""
+
 #: src/settings/passkeys.tsx
 #~ msgid "No passkeys yet"
 #~ msgstr ""
@@ -7681,6 +7769,7 @@ msgid "Objects"
 msgstr "物"
 
 #: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/usage/rolling-limits.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 msgid "Off"
 msgstr ""
@@ -8514,9 +8603,22 @@ msgstr "{totalSteps}問中{currentStep}問目"
 msgid "Quit"
 msgstr "終了"
 
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Quota reset for {name}."
+msgstr ""
+
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Quota reset for all registered users."
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Radar chart"
 msgstr "レーダーチャート"
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Raise limit"
+msgstr ""
 
 #: admin/screens/usage/usage-overview.tsx
 msgid "Ranked by cost in the period"
@@ -8684,6 +8786,26 @@ msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
 msgid "Register your first agent"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Registered 5-hour limit in dollars"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Registered 7-day limit in dollars"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Registered users"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Registered users, last 5 hours"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Registered users, last 7 days"
 msgstr ""
 
 #: src/components/sync-setup/sync-setup-modal.tsx
@@ -8981,9 +9103,17 @@ msgstr ""
 msgid "Request denied"
 msgstr "リクエストが拒否されました"
 
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Request dismissed."
+msgstr ""
+
 #: src/components/device-approval.tsx
 msgid "Request expired"
 msgstr "リクエストの有効期限が切れました"
+
+#: src/components/usage-request/usage-request.tsx
+msgid "Request sent"
+msgstr ""
 
 #: src/mini-apps/mini-app-approval-prompt.tsx
 msgid "Requested by {appName}"
@@ -9019,9 +9149,26 @@ msgstr "メールを再送信"
 msgid "Reset Database"
 msgstr "データベースをリセット"
 
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Reset everyone's quota"
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Reset Local Database?"
 msgstr "ローカルデータベースをリセットしますか？"
+
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Reset quota"
+msgstr ""
+
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Reset quota for {name}?"
+msgstr ""
+
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Reset quota for all registered users?"
+msgstr ""
 
 #: src/components/chat/effort-selector/effort-selector.tsx
 #~ msgid "Reset reasoning effort"
@@ -9030,6 +9177,18 @@ msgstr "ローカルデータベースをリセットしますか？"
 #: src/components/modification-indicator.tsx
 msgid "Reset to Default"
 msgstr "既定値に戻す"
+
+#: admin/screens/usage/usage-settings-tab.tsx
+msgid "Reset usage for everyone"
+msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Resetting gives this member a fresh 5-hour allowance. The limit stays the same for everyone."
+msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Resetting gives this member a fresh 7-day allowance. The limit stays the same for everyone."
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Resetting…"
@@ -9142,9 +9301,9 @@ msgstr "再試行しています…"
 msgid "Return to Thunderbolt"
 msgstr ""
 
-#: src/skills/skill-change-prompt.tsx
-#~ msgid "Review"
-#~ msgstr "確認する"
+#: admin/screens/usage/usage-requests.tsx
+msgid "Review"
+msgstr "確認する"
 
 #: admin/components/break-glass-banner.tsx
 #~ msgid "Review break-glass access"
@@ -9162,6 +9321,10 @@ msgstr ""
 #: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-badges.tsx
 msgid "Review pending"
+msgstr ""
+
+#: admin/screens/usage/usage-requests.tsx
+msgid "Review request from {name}"
 msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
@@ -9251,6 +9414,18 @@ msgstr ""
 msgid "Roles"
 msgstr ""
 
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Rolling limits"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Rolling limits changed"
+msgstr ""
+
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Rolling limits saved."
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
 msgstr "モデルとツールのリクエストの大半を {appName} のバックエンド経由で送信します。プロバイダーには、お使いのデバイスではなくバックエンドの IP アドレスが表示されます。"
@@ -9325,6 +9500,7 @@ msgid "Save and lose admin"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
+#: admin/screens/usage/rolling-limits.tsx
 #: src/projects/project-form.tsx
 msgid "Save changes"
 msgstr "変更を保存"
@@ -11052,6 +11228,10 @@ msgstr ""
 msgid "The map couldn’t be loaded."
 msgstr "地図を読み込めませんでした。"
 
+#: admin/api/error-messages.ts
+msgid "The member's limit or usage has changed. Review the latest amounts and try again."
+msgstr ""
+
 #: src/components/onboarding/provider-setup-error.ts
 msgid "The model connection test timed out. Please try again."
 msgstr ""
@@ -11576,6 +11756,10 @@ msgstr ""
 msgid "This file was made by a newer version of {appName}. Update the app, then try again."
 msgstr ""
 
+#: admin/screens/usage/usage-settings-tab.tsx
+msgid "This gives registered users a fresh allowance. Anonymous users keep their current usage."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "This group already has access."
 msgstr ""
@@ -11620,6 +11804,14 @@ msgstr ""
 #~ msgid "This is your own account, so another admin has to approve the link."
 #~ msgstr ""
 
+#: admin/screens/usage/review-usage-request.tsx
+#~ msgid "This limit is no longer reached."
+#~ msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "This limit is off."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "This link can't be detached."
 msgstr ""
@@ -11646,6 +11838,10 @@ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This member doesn't hold that role."
+msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "This member is below the limit again."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -11717,6 +11913,8 @@ msgid "This model's context window is too small for the assistant's instructions
 msgstr ""
 
 #: admin/components/usage-limit-meter.tsx
+#: admin/screens/usage-limits/member-usage-meters.tsx
+#: admin/screens/usage-limits/reset-usage-quota.tsx
 #: src/components/member-usage-summary.tsx
 msgid "This month"
 msgstr ""
@@ -11860,6 +12058,10 @@ msgstr ""
 msgid "This server uses OAuth. Add it and authorize to connect."
 msgstr "このサーバーは OAuth を使用します。追加して認可すると接続できます。"
 
+#: admin/screens/usage/review-usage-request.tsx
+msgid "This sets a monthly limit for this member and overrides any group limit."
+msgstr ""
+
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "This sheet is too large to preview"
 msgstr "このシートは大きすぎるためプレビューできません"
@@ -11899,6 +12101,10 @@ msgstr ""
 #: admin/api/error-messages.ts
 msgid "This URL points at an address this server isn't allowed to reach."
 msgstr "このURLは、このサーバーが接続を許可されていないアドレスを指しています。"
+
+#: admin/api/error-messages.ts
+msgid "This usage request no longer exists."
+msgstr ""
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
@@ -12295,6 +12501,10 @@ msgstr "このパスキーを削除するには、このデバイスで同期を
 msgid "Turn the connection on to turn this model on"
 msgstr ""
 
+#: admin/screens/usage/rolling-limits.tsx
+msgid "Turning a limit back on counts usage still in that window."
+msgstr ""
+
 #: src/components/telemetry-warning-modal.tsx
 msgid "Turning off telemetry will disable all preview features. Are you sure you want to continue?"
 msgstr "テレメトリーを無効にすると、すべてのプレビュー機能が無効になります。続行してよろしいですか？"
@@ -12530,6 +12740,10 @@ msgstr ""
 msgid "Usage"
 msgstr ""
 
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Usage before this reset will no longer count toward the selected limits. Reports and limit amounts stay the same. This can't be undone."
+msgstr ""
+
 #: admin/screens/groups/group-view-panel.tsx
 msgid "Usage limit"
 msgstr ""
@@ -12547,8 +12761,28 @@ msgstr ""
 msgid "Usage limit for {name}: {0}"
 msgstr ""
 
+#: admin/api/audit-action-labels.ts
+msgid "Usage quota reset"
+msgstr ""
+
+#: admin/screens/usage/review-usage-request.tsx
+msgid "Usage request from {name}"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Usage request resolved"
+msgstr ""
+
+#: admin/screens/usage/usage-requests.tsx
+msgid "Usage requests"
+msgstr ""
+
 #: admin/screens/usage/usage-page.tsx
 msgid "Usage sections"
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Usage settings aren't ready yet. Try again shortly."
 msgstr ""
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
@@ -12842,6 +13076,7 @@ msgid "View summary"
 msgstr ""
 
 #: admin/screens/members/member-view-panel.tsx
+#: admin/screens/usage/review-usage-request.tsx
 msgid "View usage"
 msgstr ""
 
@@ -13104,6 +13339,10 @@ msgstr "新しいデバイスに表示されているコードはどれですか
 msgid "Which language do you prefer?"
 msgstr "どの言語をご希望ですか？"
 
+#: admin/screens/usage-limits/reset-usage-quota.tsx
+msgid "Which limits should reset?"
+msgstr ""
+
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "Who can read it?"
 msgstr ""
@@ -13263,6 +13502,10 @@ msgstr "準備が整いました 🎉"
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "You're already signed in"
 msgstr "すでにサインインしています"
+
+#: src/components/usage-request/usage-request.tsx
+msgid "You're below your limit again."
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "You're no longer an admin of this organization."

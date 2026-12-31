@@ -18,6 +18,7 @@ import {
 import { createTestDb } from '@/test-utils/db'
 import { startFakeMcpServer } from '@/test-utils/fake-mcp-server'
 import { realFetch } from '@/test-utils/real-fetch'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import { cliRegistrationPendingDeviceId } from '@/dal/sessions'
 import { createMockAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
 import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
@@ -115,9 +116,7 @@ const stalledReplyStream = (abortSignal: AbortSignal | undefined) =>
   })
 
 /** A `search_sessions` tool shaped like an MCP one. `execute` defaults to answering with one session. */
-const createSearchTool = (
-  execute: () => Promise<unknown> = async () => ({ content: [{ type: 'text', text: 'Robots: Room 2, 14:00' }] }),
-) =>
+const createSearchTool = (execute = async () => ({ content: [{ type: 'text', text: 'Robots: Room 2, 14:00' }] })) =>
   dynamicTool({
     description: 'Search the schedule',
     inputSchema: jsonSchema({ type: 'object', properties: { query: { type: 'string' } } }),
@@ -261,7 +260,8 @@ describe('createHostedAgentRoutes', () => {
   let checkAdmission: ReturnType<typeof mock<CheckAdmission>>
   let recordUsage: ReturnType<typeof mock<typeof recordInferenceUsage>>
   let releaseHold: ReturnType<typeof mock<typeof releaseInferenceHold>>
-  let logger: { error: ReturnType<typeof mock>; info: ReturnType<typeof mock> }
+  const createLogger = () => ({ error: mock(), info: mock() })
+  let logger: ReturnType<typeof createLogger>
 
   const createMockedApp = ({
     auth = mockAuth,
@@ -280,7 +280,7 @@ describe('createHostedAgentRoutes', () => {
     checkAdmission = mock(allowed)
     recordUsage = mock(async () => 'inserted' as const)
     releaseHold = mock(async () => {})
-    logger = { error: mock(), info: mock() }
+    logger = createLogger()
   })
 
   it('mounts no route when AGENT_ENABLED is off', async () => {
@@ -336,7 +336,7 @@ describe('createHostedAgentRoutes', () => {
           session: { deviceId: cliRegistrationPendingDeviceId },
         }),
       },
-    } as unknown as Auth
+    } as Auth
     const app = createMockedApp({ auth: pendingCliAuth, settings: { cliDeviceRegistrationEnabled: true } })
     const response = await postChat(app)
     expect(response.status).toBe(409)
@@ -571,9 +571,15 @@ describe('createHostedAgentRoutes', () => {
   })
 
   it('returns the quota error body when admission refuses', async () => {
-    checkAdmission.mockImplementation(async (_db, _identity, _userId, limits) => ({
+    checkAdmission.mockImplementation(async () => ({
       outcome: 'quota-exceeded',
-      decision: { allowed: false, exceededWindow: '5h', fiveHourSpentNanoUsd: 0n, sevenDaySpentNanoUsd: 0n, limits },
+      decision: {
+        allowed: false,
+        exceededWindow: '5h',
+        fiveHourSpentNanoUsd: 0n,
+        sevenDaySpentNanoUsd: 0n,
+        limits: { fiveHourCents: 10, sevenDayCents: 60 },
+      },
     }))
     const app = createMockedApp()
     const response = await postChat(app)
@@ -600,16 +606,15 @@ describe('createHostedAgentRoutes', () => {
     expect(model.doStreamCalls).toHaveLength(0)
   })
 
-  it('checks admission with anonymous limits for anonymous sessions', async () => {
+  it('passes the anonymous session to admission', async () => {
     const app = createMockedApp({
       auth: createMockAuth('anon-user', true),
-      settings: { inferenceQuotaAnonymousFiveHourCents: 7 },
     })
     await (await postChat(app)).text()
     expect(checkAdmission.mock.calls[0].slice(1, 4)).toEqual([
       { provider: 'anthropic', model: anthropicModel },
       'anon-user',
-      expect.objectContaining({ fiveHourCents: 7 }),
+      true,
     ])
   })
 
@@ -939,9 +944,15 @@ describe('createHostedAgentRoutes', () => {
     })
 
     it('never loads the tools for a request admission refuses', async () => {
-      checkAdmission.mockImplementation(async (_db, _identity, _userId, limits) => ({
+      checkAdmission.mockImplementation(async () => ({
         outcome: 'quota-exceeded',
-        decision: { allowed: false, exceededWindow: '5h', fiveHourSpentNanoUsd: 0n, sevenDaySpentNanoUsd: 0n, limits },
+        decision: {
+          allowed: false,
+          exceededWindow: '5h',
+          fiveHourSpentNanoUsd: 0n,
+          sevenDaySpentNanoUsd: 0n,
+          limits: { fiveHourCents: 10, sevenDayCents: 60 },
+        },
       }))
       const loadTools = mock(async () => toolsResult())
       expect((await postChat(createMockedApp({ mcpClients: { loadTools } }))).status).toBe(429)
@@ -1607,6 +1618,31 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
       await assertHostedAgentProvider(database, agentSettings())
       await assertHostedAgentProvider(database, agentSettings({ agentEnabled: false, agentModel: fireworksModel }))
     })
+  })
+
+  it('shares the managed budget and sees changes before the next run', async () => {
+    const model = createModel()
+    const app = createApp({ database, model })
+    await database.insert(inferenceUsage).values({
+      id: 'previous-turn',
+      userId: 'test-user',
+      provider: 'tinfoil',
+      model: 'example-model',
+      promptTokens: 1,
+      completionTokens: 0,
+      totalTokens: 1,
+      costNanoUsd: 10_000_000n,
+    })
+    await setUsageQuotas(database, { registeredSevenDayCents: 1 })
+    const refused = await postChat(app)
+    expect(refused.status).toBe(429)
+    expect(await refused.json()).toEqual({ error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: '7d' } })
+    expect(model.doStreamCalls).toHaveLength(0)
+    await setUsageQuotas(database, { registeredSevenDayCents: null })
+    const accepted = await postChat(app)
+    expect(accepted.status).toBe(200)
+    await accepted.text()
+    expect(model.doStreamCalls).toHaveLength(1)
   })
 
   it('admits against the real price table and records usage with cache tokens', async () => {

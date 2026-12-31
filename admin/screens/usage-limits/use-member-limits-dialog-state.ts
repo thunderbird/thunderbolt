@@ -2,13 +2,14 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import { adminPageSize, type AdminMember } from '@shared/admin-api'
 import { usageLimitBulkMaxMembers } from '@shared/usage-limits'
 import { useDebounce } from '@/hooks/use-debounce'
 import { adminQueryKeys } from '../../api/query-keys'
 import { searchDebounceMs } from '../../api/search-debounce'
+import { useRefreshUsage } from './use-refresh-usage'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useCursorList } from '../../api/use-cursor-list'
 import { useIsMounted } from '../../api/use-is-mounted'
@@ -58,7 +59,7 @@ const toPicked = (member: AdminMember): PickedMember => ({
  */
 export const useMemberLimitsDialogState = ({ onSaved }: { onSaved: () => void }) => {
   const api = useAdminApi()
-  const queryClient = useQueryClient()
+  const refreshUsage = useRefreshUsage()
   const [draft, dispatch] = useReducer(reducer, { search: '', picked: [], mode: 'custom', text: '' })
   const typed = draft.search.trim()
   const debounced = useDebounce(typed, searchDebounceMs)
@@ -86,7 +87,7 @@ export const useMemberLimitsDialogState = ({ onSaved }: { onSaved: () => void })
       if (mounted.current) {
         onSaved()
       }
-      return queryClient.invalidateQueries({ queryKey: adminQueryKeys.usage.all })
+      return refreshUsage()
     },
   })
 

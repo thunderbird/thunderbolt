@@ -10,6 +10,12 @@ import { createAdminApiKey, createPersonalApiKey, currentSessionId, harnessUserI
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin, insertTestUsers } from '@/test-utils/identity'
 import { createSessionCookie } from '@/test-utils/session-cookie'
+import type {
+  ResetUsageQuotaBody,
+  ResolveUsageRequestBody,
+  UpdateMemberBody,
+  UsageQuotaSettings,
+} from '@shared/admin-api'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq, sql } from 'drizzle-orm'
 import { resultRows } from '@/db/result-rows'
@@ -44,7 +50,7 @@ describe('waiting for the schema', () => {
       cause: Object.assign(new Error('relation "drizzle.__drizzle_migrations" does not exist'), { code: '42P01' }),
     })
     const noSchema = Object.assign(new Error('schema "drizzle" does not exist'), { code: '3F000' })
-    for (const error of [missing, noSchema]) {
+    for (const error of [missing, noSchema, { cause: { code: '42P01' } }]) {
       expect(await isSchemaCurrent({ execute: () => Promise.reject(error) } as never, 1)).toBe(false)
     }
   })
@@ -396,7 +402,7 @@ describe('the admin server', () => {
   describe('admin API keys', () => {
     beforeEach(() => grantAdmin())
 
-    const issue = (headers: Record<string, string>, body: unknown = { name: 'Deploy bot' }) =>
+    const issue = (headers: Record<string, string>, body = { name: 'Deploy bot' }) =>
       call(headers, '/v1/admin/api-keys', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -447,11 +453,57 @@ describe('the admin server', () => {
       expect(await harness.db.$count(apikey)).toBe(1)
     })
 
+    it('rejects mixed credentials and stale admin passes before changing quotas', async () => {
+      const { key } = await createAdminApiKey(harness, 'Usage manager')
+      const headers = await passHeaders()
+      const reset = (credentials: Record<string, string>) =>
+        call(credentials, '/v1/admin/usage-resets', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ target: { kind: 'organization' }, window: 'month' }),
+        })
+      expect((await reset({})).status).toBe(401)
+      expect((await reset({ ...headers, 'x-api-key': key })).status).toBe(401)
+      await harness.db.delete(memberRoleGrant)
+      expect((await reset(headers)).status).toBe(403)
+      await harness.db.delete(session).where(eq(session.id, sessionId))
+      expect((await reset(headers)).status).toBe(401)
+      expect(await harness.db.$count(auditEvent, eq(auditEvent.action, 'usage_quota.reset'))).toBe(0)
+    })
+
+    it('lets a key edit rolling limits but requires a pass for resets and request decisions', async () => {
+      const { id, key } = await createAdminApiKey(harness, 'Usage manager')
+      const headers = { 'x-api-key': key }
+      const write = (
+        method: string,
+        path: string,
+        body: ResetUsageQuotaBody | ResolveUsageRequestBody | Partial<UsageQuotaSettings>,
+      ) =>
+        call(headers, `/v1/admin/${path}`, {
+          method,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      expect((await call(headers, '/v1/admin/usage-requests')).status).toBe(200)
+      expect((await call(headers, '/v1/admin/usage-quotas')).status).toBe(200)
+      expect((await write('PATCH', 'usage-quotas', { registeredSevenDayCents: 90 })).status).toBe(200)
+      const [event] = await harness.db.select().from(auditEvent).where(eq(auditEvent.action, 'usage_quota.updated'))
+      expect(event).toMatchObject({ actorId: userId, metadata: { apiKeyId: id } })
+      for (const response of [
+        await write('POST', 'usage-resets', { target: { kind: 'organization' }, window: 'all' }),
+        await write('POST', 'usage-resets', { target: { kind: 'member', userId: 'unknown' }, window: '5h' }),
+        await write('POST', 'usage-requests/unknown/resolve', { action: 'dismiss' }),
+      ]) {
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual({ code: 'PASS_REQUIRED' })
+      }
+    })
+
     it('refuses a caller who holds only a key a role grant and SCIM credentials, which would outlive its revocation', async () => {
       const { key } = await createAdminApiKey(harness, 'Deploy bot')
       const other = crypto.randomUUID()
       await insertTestUsers(harness.db, { id: other, name: 'Other', email: `${other}@example.com` })
-      const attempt = (path: string, body: unknown) =>
+      const attempt = (path: string, body: { name?: string; role?: string }) =>
         call({ 'x-api-key': key }, path, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -475,7 +527,7 @@ describe('the admin server', () => {
       const { key } = await createAdminApiKey(harness, 'Deploy bot')
       const other = crypto.randomUUID()
       await insertTestUsers(harness.db, { id: other, name: 'Other', email: `${other}@example.com` })
-      const patch = (body: unknown) =>
+      const patch = (body: UpdateMemberBody) =>
         call({ 'x-api-key': key }, `/v1/admin/members/${other}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
@@ -557,7 +609,14 @@ describe('the admin server', () => {
   describe('an admin API key on the public server', () => {
     beforeEach(() => grantAdmin())
 
-    const publicCall = (path: string, headers: Record<string, string>, body?: unknown) =>
+    type PublicKeyInput = {
+      name?: string
+      keyId?: string
+      configId?: string
+      enabled?: boolean
+      expiresIn?: number | null
+    }
+    const publicCall = (path: string, headers: Record<string, string>, body?: PublicKeyInput) =>
       harness.app.handle(
         new Request(`http://localhost/v1/api/auth${path}`, {
           method: body === undefined ? 'GET' : 'POST',

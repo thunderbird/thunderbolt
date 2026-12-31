@@ -4,12 +4,26 @@
 
 import '@testing-library/jest-dom'
 import { getFormatters } from '@/i18n/format'
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'bun:test'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { createMockAuthClient } from '@/test-utils/auth-client'
+import { createRecordingClient } from '@/test-utils/http-client'
+import { createTestProvider } from '@/test-utils/test-provider'
+import { getClock } from '@/testing-library'
+import { act, cleanup, render as renderComponent, screen } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import type { ReactElement } from 'react'
 import type { MemberUsage } from '@shared/usage-limits'
 import { hasActiveUsageLimit, MemberUsageSummary } from './member-usage-summary'
 
+beforeAll(setupTestDatabase)
+afterAll(teardownTestDatabase)
 afterEach(cleanup)
+
+const render = (element: ReactElement) => {
+  const { client, requests } = createRecordingClient(() => JSON.stringify({ status: 'available' }))
+  const authClient = createMockAuthClient({ session: { user: { id: 'member', email: 'member@example.test' } } })
+  return { ...renderComponent(element, { wrapper: createTestProvider({ authClient, httpClient: client }) }), requests }
+}
 
 const formatters = getFormatters('en')
 
@@ -80,6 +94,22 @@ describe('MemberUsageSummary', () => {
     expect(indicator('7-day limit used')).not.toHaveClass('bg-warning')
     expect(screen.queryByText('Limit reached')).toBeNull()
     expect(screen.getByText('84%')).toHaveClass('font-medium', 'text-warning')
+  })
+
+  it('only checks eligibility at 100% and offers one action across exhausted windows', async () => {
+    const { requests, rerender } = render(
+      <MemberUsageSummary usage={usageOf({ fiveHour: 0.7999, sevenDay: 0.8, month: 0.9999 })} />,
+    )
+    await act(async () => getClock().tickAsync(50))
+    expect(indicator('5-hour limit used')).not.toHaveClass('bg-warning')
+    expect(indicator('7-day limit used')).toHaveClass('bg-warning')
+    expect(indicator('Monthly limit used')).toHaveClass('bg-warning')
+    expect(requests).not.toContain('org/usage-request')
+    expect(screen.queryByText('Ask for more')).toBeNull()
+
+    rerender(<MemberUsageSummary usage={usageOf({ fiveHour: null, sevenDay: 1, month: 1 })} />)
+    await act(async () => getClock().tickAsync(50))
+    expect(screen.getByRole('button', { name: 'Ask for more' })).toBeInTheDocument()
   })
 
   it('says a limit is reached at 100% and keeps its bar full', () => {

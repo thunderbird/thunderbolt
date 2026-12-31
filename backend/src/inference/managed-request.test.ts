@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { mockAuth } from '@/test-utils/mock-auth'
-import { createTestSettings } from '@/test-utils/settings'
 import type { LanguageModelUsage } from 'ai'
 import { describe, expect, it, mock } from 'bun:test'
 import type { Context } from 'elysia'
@@ -37,7 +36,6 @@ describe('admitManagedRequest', () => {
     const logger = { info: mock(), error: mock() }
     const result = admitManagedRequest({
       database,
-      settings: createTestSettings({ inferenceQuotaAnonymousFiveHourCents: 7 }),
       identity,
       user: { id: 'user-1', isAnonymous },
       usageLimits,
@@ -58,10 +56,11 @@ describe('admitManagedRequest', () => {
     expect(checkAdmission.mock.calls[0].slice(1)).toEqual([
       identity,
       'user-1',
-      expect.objectContaining({ fiveHourCents: 7 }),
+      true,
       { id: expect.any(String), maxCostNanoUsd },
       expect.any(Function),
     ])
+    expect(await checkAdmission.mock.calls[0][5]()).toBeNull()
     // The hold is recorded under the event ID the route's usage callbacks settle.
     expect(admitted).toEqual({ price, eventId: checkAdmission.mock.calls[0][4].id })
   })
@@ -79,9 +78,15 @@ describe('admitManagedRequest', () => {
   })
 
   it('maps an exhausted quota to 429 with its window', async () => {
-    const { result, set, logger } = admit(async (_db, _identity, _userId, limits) => ({
+    const { result, set, logger } = admit(async () => ({
       outcome: 'quota-exceeded',
-      decision: { allowed: false, exceededWindow: '7d', fiveHourSpentNanoUsd: 0n, sevenDaySpentNanoUsd: 0n, limits },
+      decision: {
+        allowed: false,
+        exceededWindow: '7d',
+        fiveHourSpentNanoUsd: 0n,
+        sevenDaySpentNanoUsd: 0n,
+        limits: { fiveHourCents: 10, sevenDayCents: 60 },
+      },
     }))
     const response = (await result) as Response
     expect(response.status).toBe(429)
@@ -261,7 +266,6 @@ describe('the end of a held request', () => {
   const admitHeld = async () => {
     const admitted = await admitManagedRequest({
       database,
-      settings: createTestSettings(),
       identity,
       user: { id: 'user-1' },
       usageLimits,

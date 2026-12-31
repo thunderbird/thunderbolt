@@ -9,6 +9,7 @@ import { createOrgProviderConnection, deleteOrgProviderConnection } from '@/org/
 import { createTestDb } from '@/test-utils/db'
 import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, mockAuth } from '@/test-utils/mock-auth'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
@@ -124,6 +125,7 @@ describe('model resolution on the chat routes', () => {
   })
 
   it('still enforces the quota for a model priced at zero', async () => {
+    await setUsageQuotas(database, { registeredFiveHourCents: 1_500 })
     await database
       .update(inferencePrices)
       .set({ inputNanoUsdPerToken: 0n, outputNanoUsdPerToken: 0n, cacheReadNanoUsdPerToken: 0n })

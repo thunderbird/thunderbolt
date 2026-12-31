@@ -2,11 +2,12 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import { useFormatters } from '@/i18n/use-formatters'
 import type { UsageLimitTarget } from '@shared/admin-api'
-import { adminQueryKeys } from '../../api/query-keys'
+
+import { useRefreshUsage } from './use-refresh-usage'
 import { useAdminApi } from '../../api/use-admin-api'
 import { parseDollarsToCents } from './usage-limit-rules'
 
@@ -45,7 +46,7 @@ type Options = {
 /** The limit popover's draft and its save: "inherit" removes the own limit, "custom" sets the typed amount. */
 export const useUsageLimitControl = ({ target, ownCents }: Options) => {
   const api = useAdminApi()
-  const queryClient = useQueryClient()
+  const refreshUsage = useRefreshUsage()
   const formatters = useFormatters()
   const [draft, dispatch] = useReducer(reducer, { open: false, mode: 'inherit', text: '' })
   const cents = draft.mode === 'custom' ? parseDollarsToCents(draft.text) : null
@@ -54,7 +55,7 @@ export const useUsageLimitControl = ({ target, ownCents }: Options) => {
     mutationFn: () => api.usageLimits.set({ target, monthlyLimitCents: cents }),
     onSuccess: () => {
       dispatch({ type: 'close' })
-      return queryClient.invalidateQueries({ queryKey: adminQueryKeys.usage.all })
+      return refreshUsage()
     },
   })
 

@@ -9,6 +9,16 @@ import { AdminApiError } from './client'
 import { adminErrorMessages, adminServerMessages, getAdminErrorMessage } from './error-messages'
 
 describe('getAdminErrorMessage', () => {
+  it('explains quota and request failures', () => {
+    for (const code of [
+      'USAGE_QUOTA_UNAVAILABLE',
+      'USAGE_LIMIT_CHANGED',
+      'USAGE_REQUEST_NOT_FOUND',
+      'USAGE_REQUEST_RESOLVED',
+    ] as const) {
+      expect(getAdminErrorMessage(new AdminApiError(409, code, {}))).toBe(adminErrorMessages[code])
+    }
+  })
   it("uses the code's message", () => {
     expect(getAdminErrorMessage(new AdminApiError(409, 'GROUP_NAME_TAKEN', {}))).toBe(
       adminErrorMessages.GROUP_NAME_TAKEN,

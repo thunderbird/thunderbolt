@@ -70,16 +70,17 @@ Bodies come from [`usage-responses.ts`](../../../backend/src/inference/usage-res
 
 ### The two rolling windows
 
-Defaults, overridden by the `INFERENCE_QUOTA_*` knobs:
+Before serving traffic, the public API creates the organization's `org_usage_quota` row. The admin server never creates it. Until the row exists, reading or editing rolling limits and resetting quotas return 503 `USAGE_QUOTA_UNAVAILABLE`.
 
-| Window | Anonymous session | Registered account |
-| ------ | ----------------- | ------------------ |
-| 5 h    | 10¢               | 1500¢              |
-| 7 d    | 60¢               | 7500¢              |
+- If this boot creates the implicit organization, the database has no users and none of the previous settings is set, all four limits start off.
+- If the organization already existed, any user exists (even an anonymous one) or any previous setting is set, the server imports the previous settings. Missing values use the former defaults. For 5 hours and 7 days respectively, those were 10 and 60 cents for anonymous users and 1,500 and 7,500 cents for registered users. A blank or invalid amount stops the public API from starting, and nothing is imported.
+- Once the row exists, later starts skip the import even if all four amounts are null.
 
-- Admission reads the spend with `readInferenceSpend`, inside `checkManagedInferenceAdmission`'s transaction. It sums `inference_usage.cost_nano_usd` of the managed-model rows over both windows in one aggregate using Postgres's own `now()`, keeping windows consistent across replicas. The sum includes holds.
+[Rolling limits](../../self-hosting/configuration.md#spending-limits) apply per account over the last 5 hours and the last 7 days (168 hours). The database stores each amount in whole cents. Admins can turn each window on or off separately for anonymous and registered users. Each request reads the current limits and spend together.
+
+- Admission reads the spend with `readInferenceSpend`, inside `checkManagedInferenceAdmission`'s transaction. It sums `inference_usage.cost_nano_usd` of the managed-model rows over both windows in one aggregate using Postgres's `statement_timestamp()`, read after the user lock, keeping windows consistent across replicas. The sum includes holds.
 - **Agent rows do not count toward the limit.** `inference_usage` also holds rows with `provider = 'agent'` and `model` set to an organization agent's id, written by `recordAgentUsage` from the token counts `observeAgentUsage` ([`acp-usage.ts`](../../../backend/src/inference/acp-usage.ts)) reads out of an ACP turn result. They are priced from an `inference_prices` row with the same key, or cost zero when there is none. The rolling windows in `readInferenceSpend` and the `usage-report` command skip them, so an agent never uses up a member's managed-model quota. The monthly usage limit below does count them.
-- Limits are integer cents, split anonymous from registered (`getInferenceQuotaLimits`), because anonymous sessions are free to create. Knobs: [configuration.md](../../self-hosting/configuration.md#managed-inference-quotas).
+- Each window includes its natural start and excludes charges at or before the later of the organization and member resets. Anonymous users ignore both resets. A reset only changes what counts toward a limit. Reports retain all charges.
 - Settlement is idempotent on the event id: `recordInferenceUsage` overwrites only an unsettled row and returns `'inserted'` or `'duplicate'`. A replayed write cannot change the charge, which is what lets `createUsageCallbacks` retry a failed write twice, after 100 ms and 500 ms, with the same id. A third failure is logged and the hold stays charged.
 
 ### The monthly usage limit
@@ -87,15 +88,17 @@ Defaults, overridden by the `INFERENCE_QUOTA_*` knobs:
 An admin can also set a monthly limit, in cents, on an org member or on one of their groups ([org-resources.md](org-resources.md#usage-limits)). Admission treats it as a third window, the UTC calendar month:
 
 - `admitManagedRequest` passes `checkManagedInferenceAdmission` a reader of the member's limit (`memberMonthlyLimitCents`), called once the price is loaded. An org with no limit at all answers from one indexed query and never loads the member's groups. Anonymous users and non-members have no limit.
-- `readInferenceSpend` sums the month in the same aggregate as the rolling windows, from `date_trunc('month', now() at time zone 'utc')`, so the bound follows the database clock. The month counts **every** row of the member, agent rows and holds included.
-- The month is checked first, so a request refused by both reports `"window": "month"`. A hold is capped at the least of what is left of the three windows, and the request-in-progress check uses the same least.
+- `readInferenceSpend` sums the full UTC month and the amount since any monthly reset separately. Both include organization agents and holds. The database clock sets the boundaries.
+- The server checks the month first, then 5 hours, then 7 days. It skips disabled limits and reports the first one reached.
 
 ### Holds
 
-Admission writes the request's ledger row before the provider is called. Until the request's usage arrives, that row is a hold: `settled` is false and `cost_nano_usd` is the request's maximum cost, capped at what was left of the limit. The quota sums the managed-model rows in the window, holds included, so a request that is still running counts at its hold. Agent rows are not in that sum.
+Before calling the provider, the server reserves the request's estimated maximum cost in a hold. It caps the hold at the smallest remaining allowance across enabled limits. With all limits off, it still checks the price and reserves the full estimate.
+
+The database timestamps the hold after the server acquires the user lock. Settlement keeps that timestamp. A request started before a reset stays outside the new count even if it finishes later.
 
 - **One user, one admission at a time.** The quota check and the hold insert run in one transaction under `pg_advisory_xact_lock` keyed on the user. A second admission for that user, on any backend process, waits for the first to commit and then sees its hold.
-- **Admission never lets settled spend plus holds pass a limit.** Beside requests still running, a request is admitted only if its whole maximum cost fits in what is left of both windows. A request that does not fit gets `request-in-progress`, and this check runs before the limit check. The request is admitted alone once the others end, so the app shows a plain rate limit rather than a spent quota. A request with no other request still running is admitted while both windows are below their limits. Its hold is its maximum cost or what is left, whichever is less. That request's usage can still take spend past the limit by up to its own cost. When the hold is capped at what is left, no other request fits while it runs.
+- **Concurrent requests.** In each enabled window with a live hold, the next request's full maximum cost must fit the remaining allowance. Otherwise admission returns `request-in-progress` before checking for exhaustion. A reset can clear a hold from one window while it still counts in another. The final charge can exceed the amount reserved.
 - **Maximum cost.** `calculateMaxInferenceCost` charges every prompt token at the highest input rate the provider bills (for Anthropic, the one-hour cache write at twice the input price) and every output token the request may produce. The prompt token count is the request body's UTF-8 byte count (`maxPromptTokens` in [`managed-request.ts`](../../../backend/src/inference/managed-request.ts)), since no token is shorter than a byte. The exception is content whose cost its bytes do not bound, which `hasUnsizedContent` finds: an image (billed by its pixels, however few bytes encode it), a document (its pages can cost more than its bytes), or a file sent by ID. A request with such content counts the model's whole `contextWindow` as prompt.
 
 | Route                       | Prompt tokens                                                                                                                                     | Output tokens                                                                                  |
@@ -108,7 +111,7 @@ Admission writes the request's ledger row before the provider is called. Until t
 - **Settled.** The route's usage callback replaces the hold with the reported counts and their cost.
 - **Released.** A request that never reached the provider, or that the provider refused on every attempt, costs nothing, so `releaseInferenceHold` deletes its hold. That covers a direct-route request whose client or messages fail to build, an SDK error with a status when no attempt went unanswered, a non-2xx Tinfoil answer without a report, a hosted-agent run refused before any step finished, an agent request that ends before its run starts, and an admin-connection call whose member left before any output arrived. An attempt that got no answer (a connection error or timeout, on any retry) may have run, so the request's hold stays charged.
 - **Retained.** A request that ends without usage keeps its hold as its charge: a stream that breaks (even after the client left), a missing or malformed usage report, an attempt that got no answer, or a usage write that fails (an out-of-range count, or a database error after the retries). When the request ends, the usage callbacks' `onEnd` marks the hold settled at the cost it held (`retainInferenceHold`), so it counts as spent quota rather than as a request still running.
-- **Shutdown.** Each process tracks the holds of its requests still running. On `SIGTERM` or `SIGINT` it releases them (`releaseOpenHolds`, called from [`index.ts`](../../../backend/src/index.ts)) before it exits, so a deploy charges nothing for the requests it cuts off. A process that crashes leaves its holds unsettled. Only holds from the last 5 hours count as requests still running, so after 5 hours such a hold no longer forces the next request to fit its whole maximum cost. The 7-day window still charges it.
+- **Shutdown.** On `SIGTERM` or `SIGINT`, each process releases its own open holds before exiting (`releaseOpenHolds` in [`index.ts`](../../../backend/src/index.ts)). A crash can leave holds unsettled. After 5 hours, the server stops treating that request as still running. Its hold still counts toward spend in any longer window that includes it.
 - **Reports.** `getUsageReport` reads settled rows only. It leaves out the hold of a request still running, and counts a retained hold as a turn with no tokens at the cost it held.
 
 ## Direct tier: `/v1/chat/*`
@@ -228,7 +231,6 @@ The first four are imported once into deployment connections (above) and then ig
 | `TINFOIL_API_KEY`               | the confidential tier (`/v1/tinfoil/*`) and the keep-warm probe |
 | `TINFOIL_ENCLAVE_URL`           | enclave base URL; must include the `/v1` prefix                 |
 | `CONFIDENTIAL_API_KEYS_ENABLED` | lets a PAT reach the confidential routes                        |
-| `INFERENCE_QUOTA_*`             | the four rolling-window budgets                                 |
 
 Full descriptions: [configuration.md](../../self-hosting/configuration.md#models-and-inference). With neither connection no managed model is available and every managed request fails; the deployment is BYOK-only.
 

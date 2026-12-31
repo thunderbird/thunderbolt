@@ -9,6 +9,7 @@ import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
+import { ResetUsageQuota } from './reset-usage-quota'
 import { UsageLimitControl } from './usage-limit-control'
 import { MemberUsageMeters } from './member-usage-meters'
 
@@ -40,6 +41,7 @@ export const UsageThisMonth = ({ userId, name }: { userId: string; name: string 
               groupLimit={row.limit.group}
             />
           </div>
+          <ResetUsageQuota key={userId} target={row.member} />
           {groupName && (
             <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
               <Trans>Overrides the {groupName} group's limit</Trans>

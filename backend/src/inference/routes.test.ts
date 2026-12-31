@@ -9,6 +9,7 @@ import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createTestDb } from '@/test-utils/db'
 import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq, sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
@@ -75,6 +76,12 @@ describe('Inference Routes', () => {
     database = testDb.db
     cleanup = testDb.cleanup
     await insertUser(database, 'test-user')
+    await setUsageQuotas(database, {
+      anonymousFiveHourCents: 10,
+      anonymousSevenDayCents: 60,
+      registeredFiveHourCents: 1_500,
+      registeredSevenDayCents: 7_500,
+    })
     await seedManagedModels(database)
     app = new Elysia().use(
       createTestInferenceRoutes({

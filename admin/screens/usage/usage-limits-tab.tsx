@@ -20,6 +20,7 @@ import { LoadMoreFooter } from '../../components/load-more-footer'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { MemberLimitsDialog } from '../usage-limits'
 import { UsageQueryError } from './usage-query-error'
+import { UsageRequests } from './usage-requests'
 import { UsageSection } from './usage-section'
 
 /** Where a limit is edited: its member's or its group's panel. */
@@ -85,7 +86,14 @@ const useLimitList = (kind: 'member' | 'group') => {
 }
 
 /** Every limit an admin set, groups first, each linking to the panel that edits it. */
-export const UsageLimitsTab = () => {
+export const UsageLimitsTab = () => (
+  <div className="flex flex-col gap-4">
+    <UsageRequests />
+    <SavedLimits />
+  </div>
+)
+
+const SavedLimits = () => {
   const { t } = useLingui()
   const groups = useLimitList('group')
   const members = useLimitList('member')

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import type { UsageMemberRow, UsageQuery } from '@shared/admin-api'
 import { parseUsagePeriod, usagePath } from '../../api/usage-url'
 import { UsageLimitMeter } from '../../components/usage-limit-meter'
-import { memberLimitCents } from '../usage-limits'
+import { monthlyMeter } from '../usage-limits'
 import { formatUsageCost } from './usage-cost'
 
 const columns = 'sm:grid-cols-[2rem_minmax(0,1fr)_minmax(0,15rem)_6rem]'
@@ -35,7 +35,7 @@ export const UsageMemberList = ({ members, filters, label }: UsageMemberListProp
           <Trans>Member</Trans>
         </span>
         <span>
-          <Trans>Month to date vs limit</Trans>
+          <Trans>Monthly limit used</Trans>
         </span>
         <span className="text-right">
           <Trans>Cost in period</Trans>
@@ -68,8 +68,7 @@ export const UsageMemberList = ({ members, filters, label }: UsageMemberListProp
                   </span>
                 </span>
                 <UsageLimitMeter
-                  spentNanoUsd={row.monthToDateNanoUsd}
-                  limitCents={memberLimitCents(row)}
+                  {...monthlyMeter(row)}
                   className="order-last col-span-2 col-start-1 text-[length:var(--font-size-sm)] sm:order-none sm:col-span-1 sm:col-start-auto"
                 />
                 <span className="text-right font-medium tabular-nums">

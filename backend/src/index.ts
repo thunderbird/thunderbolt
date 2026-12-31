@@ -15,7 +15,7 @@ import { createStandaloneLogger } from '@/config/logger'
 import { createCorsMiddleware } from '@/config/cors'
 import { listenHostname, serverIdleTimeoutSecs } from '@/config/listen'
 import { getCorsOriginsList, getSettings } from '@/config/settings'
-import { runMigrations } from '@/db/client'
+import { type db as DbType, runMigrations } from '@/db/client'
 import { reencryptStoredSecrets } from '@/db/reencrypt-secrets'
 import { createAdminPassRoutes } from '@/identity/admin-pass-routes'
 import { createClientAuditRoutes } from '@/identity/audit/client-routes'
@@ -28,6 +28,7 @@ import { ensureEnvSsoConnection } from '@/identity/sso-connections'
 import { createSsoRoutes } from '@/identity/sso-routes'
 import { releaseOpenHolds } from '@/inference/managed-request'
 import { createInferenceRoutes } from '@/inference/routes'
+import { seedUsageQuotas } from '@/inference/usage-quotas'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
 import { deleteEnvelopesOfRevokedDevices, deleteExpiredCaptchaChallenges, deleteExpiredOrConsumedNonces } from '@/dal'
 import { sweepIdleAnonymousUsers } from '@/auth/idle-anonymous-users'
@@ -299,6 +300,16 @@ export const createApp = async (deps?: AppDeps) => {
   )
 }
 
+/** Commit both rows together so a second worker cannot mistake a fresh install for an upgrade. */
+export const initializeOrganization = (
+  database: typeof DbType,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  database.transaction(async (tx) => {
+    const organization = await ensureImplicitOrganization(tx)
+    await seedUsageQuotas(tx, organization, env)
+  })
+
 // How long boot waits for the branding downloads; per-request timeouts bound each one.
 const brandingStartupWaitMs = 15_000
 
@@ -327,7 +338,7 @@ const startServer = async () => {
     // The access check refuses users without a membership, so the implicit org and the
     // existing users' memberships must exist before the first request.
     const { db: bootDb } = await import('@/db/client')
-    await ensureImplicitOrganization(bootDb)
+    await initializeOrganization(bootDb)
     // Seals plaintext rows and rows under a retired key; refuses to boot on a key it cannot open.
     await reencryptStoredSecrets(bootDb, log)
     await ensureEnvSsoConnection(bootDb, settings)

@@ -410,12 +410,6 @@ const settingsSchema = z
     altchaDifficulty: z.coerce.number().int().min(50_000).default(100_000),
     altchaTtlSecs: z.coerce.number().int().positive().default(600),
 
-    // Managed inference rolling quotas (integer cents)
-    inferenceQuotaAnonymousFiveHourCents: z.coerce.number().int().positive().default(10),
-    inferenceQuotaAnonymousSevenDayCents: z.coerce.number().int().positive().default(60),
-    inferenceQuotaRegisteredFiveHourCents: z.coerce.number().int().positive().default(1500),
-    inferenceQuotaRegisteredSevenDayCents: z.coerce.number().int().positive().default(7500),
-
     // Trusted proxy (controls which proxy headers are trusted for IP extraction)
     // Set to 'cloudflare' to trust CF-Connecting-IP, 'akamai' for True-Client-IP,
     // a positive hop count (1–32) for a fixed X-Forwarded-For chain,
@@ -623,12 +617,13 @@ export const getMiniApps = (settings: Pick<Settings, 'miniApps'>): Map<string, M
     console.error('[mini-apps] MINI_APPS is not valid JSON; no apps registered')
     return new Map()
   }
-  if (typeof container !== 'object' || container === null || Array.isArray(container)) {
+  const registry = z.record(z.string(), z.unknown()).safeParse(container)
+  if (!registry.success) {
     console.error('[mini-apps] MINI_APPS must be an object keyed by app id; no apps registered')
     return new Map()
   }
 
-  const entries = Object.entries(container).flatMap(([id, raw]) => {
+  const entries = Object.entries(registry.data).flatMap(([id, raw]) => {
     const app = miniAppEntrySchema.safeParse(raw)
     if (!app.success) {
       const why = app.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ')
@@ -781,10 +776,6 @@ const parseSettings = (): Settings => {
     altchaSecret: process.env.ALTCHA_SECRET || '',
     altchaDifficulty: process.env.ALTCHA_DIFFICULTY || undefined,
     altchaTtlSecs: process.env.ALTCHA_TTL_SECS || undefined,
-    inferenceQuotaAnonymousFiveHourCents: process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS,
-    inferenceQuotaAnonymousSevenDayCents: process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS,
-    inferenceQuotaRegisteredFiveHourCents: process.env.INFERENCE_QUOTA_REGISTERED_5H_CENTS,
-    inferenceQuotaRegisteredSevenDayCents: process.env.INFERENCE_QUOTA_REGISTERED_7D_CENTS,
     trustedProxy: (process.env.TRUSTED_PROXY || '').toLowerCase(),
     enabledAgents: process.env.ENABLED_AGENTS || '',
     allowCustomAgents: process.env.ALLOW_CUSTOM_AGENTS !== 'false',
@@ -898,7 +889,7 @@ export const getPasskeyAndroidOriginsList = (settings: Pick<Settings, 'passkeyAn
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0)
 
-export const getCorsMethodsList = (settings: Settings): string[] => {
+export const getCorsMethodsList = (settings: Pick<Settings, 'corsAllowMethods'>): string[] => {
   return settings.corsAllowMethods
     .split(',')
     .map((method) => method.trim())
@@ -930,7 +921,7 @@ export const getBootstrapAdminEmails = (settings: Pick<Settings, 'bootstrapAdmin
     .filter((email) => email.length > 0)
 
 /** Parse comma-separated auto-approved domains into a list */
-export const getWaitlistAutoApproveDomains = (settings: Settings): string[] => {
+export const getWaitlistAutoApproveDomains = (settings: Pick<Settings, 'waitlistAutoApproveDomains'>): string[] => {
   return settings.waitlistAutoApproveDomains
     .split(',')
     .map((domain) => domain.trim().toLowerCase())

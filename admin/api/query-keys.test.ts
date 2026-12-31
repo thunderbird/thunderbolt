@@ -9,6 +9,12 @@ const startsWith = (key: readonly unknown[], prefix: readonly unknown[]) =>
   prefix.every((part, index) => key[index] === part)
 
 describe('adminQueryKeys', () => {
+  it('gives requests and quota settings distinct keys under the usage prefix', () => {
+    const { usage } = adminQueryKeys
+    expect(startsWith(usage.quotas, usage.all)).toBe(true)
+    expect(startsWith(usage.requests, usage.all)).toBe(true)
+    expect([...usage.requests]).not.toEqual([...usage.quotas])
+  })
   it('puts every list under its area, so invalidating the area refreshes it', () => {
     expect(
       startsWith(adminQueryKeys.auditEvents.list({ action: 'scim.request' }), adminQueryKeys.auditEvents.all),

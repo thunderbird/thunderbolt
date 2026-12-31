@@ -144,8 +144,7 @@ Members open a pipeline like any other agent, and only through a group grant. Pi
 ## Usage
 
 **Usage**, in the Security group beside the **Audit Log**, shows what your agents and managed models
-used. The limits it shows are set on members and groups (see [Usage limits](#usage-limits)). The spend
-and rate limits on managed [models](#models) still apply and can refuse a model request.
+used. You can set rolling limits per account and monthly limits for members or groups (see [Usage limits](#usage-limits)).
 
 - **Period.** The menu at the top shows on **Overview**, **Members** and a member's usage, and picks
   the period they cover: **Month to date**, **Last 30 days** (the default), **Past month**, **Quarter to
@@ -159,22 +158,21 @@ and rate limits on managed [models](#models) still apply and can refuse a model 
   them it draws each day's cost stacked by agent and model, with each one's share of the total.
   **Top members** lists the five members who spent the most, and **View all members**, under the list,
   opens the **Members** tab.
-- **Members.** Every member with usage in the period, highest cost first, with their spend this month
-  against their limit and their cost in the period, 50 at a time; **Load more** shows the next. Selecting a
-  member opens their usage.
-- **Limits.** Every limit you set, group limits first, then member limits, each newest change first and 50
+- **Members.** Select a member to open their usage. **Cost in period** includes all settled charges for the selected dates.
+  **Monthly limit used** counts usage in the current UTC month, including amounts reserved for requests in progress. For a member with a monthly limit it counts only usage since the last monthly reset.
+  **Load more** shows the next 50 members by cost.
+- **Limits.** Review open **Usage requests** above the group and member limits. Each list shows the newest changes first, 50
   at a time, with **Load more** under each list. **Edit** opens the group's or
   the member's panel, where the limit is changed. **Set a group limit** opens the Groups list, where each
   row has its limit button. **Set member limits** picks up to 100 members and gives them all the same
   monthly limit in one save, or removes their own limits so each follows their group's limit, or none.
-- **Settings.** **Show usage to members** (see [Usage limits](#usage-limits)).
+- **Settings.** Set rolling limits, reset quotas for all registered users or turn on **Show usage to members**.
 
-A member's usage opens with their name, and the group whose limit applies to them if there is one, then
-**Limits**: their spend against each limit that applies to them, the last 5
-hours and the last 7 days on the managed models, then this month, each with the amount, its share of the
-limit and **Limit reached** at 100%. The 5-hour and 7-day meters appear together once the member has
-spent on a managed model in the last 7 days. A member who uses only your agents sees the month alone.
-Under the meters, a line says where the monthly limit comes from and when it resets, and the limit button beside **Limits** changes the monthly limit in place. Then come
+A member's usage page shows their name and the group that sets their limit, if any.
+Under **Limits**, each meter shows the amount spent and the percentage used. At 100% it says **Limit reached**.
+The 5-hour and 7-day meters appear only for enabled limits and only after the member spends on a managed model in the last 7 days.
+Organization agents count only toward the monthly limit.
+The page shows where the monthly limit comes from and when it resets. Use the button beside **Limits** to change it. Then come
 the same totals and daily cost as the overview for that member alone, and a table of their turns, tokens and
 cost **By agent and model**, with a total row. Last comes **Turns**, folded until you open it, with the
 number of turns in its title. Opening it reloads the member's figures, so that number matches the list.
@@ -198,7 +196,9 @@ and has a **View usage** link that opens their usage.
 
 ### Usage limits
 
-A usage limit caps what a member can spend in a month, in USD. You set it on a member, or on a group,
+In **Usage → Settings → Rolling limits**, set a dollar amount per account for **Last 5 hours** or **Last 7 days**. Anonymous and registered users have separate switches for each window. New installations start with all four off. Set anonymous limits before admitting visitors. Turning a limit back on counts usage still in that window.
+
+A monthly limit caps what a member can spend in a month, in USD. You set it on a member, or on a group,
 with the limit button on each row of the Members and Groups lists, or in the member's or group's panel.
 The button shows the amount and where it comes from: "per month" for a limit set right there, or "From"
 and the group's name for a member who gets a group's limit. To give that member their own limit, pick
@@ -210,17 +210,39 @@ and the group's name for a member who gets a group's limit. To give that member 
 - **Member or group.** A limit on the member wins, even when it is lower than a group's. Without one, the
   highest limit among the member's groups applies, local and synced groups alike. Without either, there
   is no limit. There is no organization-wide default.
-- **At the limit.** A member at or above 100% can't start a new turn with an organization agent or a
-  managed model until the month resets or you raise the limit. A turn already running finishes, so
-  spend can pass the limit by that turn's cost.
-- **What members see.** Nothing, unless you turn on **Show usage to members** in **Usage** → **Settings**.
-  Then each member sees, under **Your usage** in the account menu, the percentage they have used of each
-  limit that applies to them (the last 5 hours, the last 7 days and this month) and the date the monthly
-  limit resets. They never see dollar amounts or anyone else's usage. The 5-hour and 7-day limits apply
-  to managed models only, so a member at 100% of one of them can still use your agents. A member sees
-  those two only after spending on a managed model in the last 7 days. Without that spend or a monthly
-  limit, the account menu shows no usage at all. A request still running counts for the amount your server set
-  aside for it, so the percentage can drop when the request ends for less. A member who reaches a limit is told so in the chat.
+- **At the monthly limit.** A member at or above 100% can't start another turn with an organization agent or a managed model.
+  They can try again after a monthly reset, a limit increase or the start of the next month.
+  A turn already running can take spending past the limit.
+- **What members see.** Turn on **Show usage to members** in **Usage → Settings**.
+  Under **Your usage** in the account menu, members see their own percentages and, if they have a monthly limit, its reset date.
+  They never see dollar amounts or anyone else's usage. The menu hides **Your usage** when no meters apply.
+  A rolling limit blocks managed models only. Members can still use organization agents if they have monthly usage left.
+  The meters include amounts reserved for requests in progress. The percentage can drop when a request costs less than reserved.
+  Chat tells members when they reach a limit.
+
+#### Reset a quota
+
+Choose **Reset quota** on a member's panel or usage page. For all registered users, choose **Reset everyone's quota** in **Usage → Settings**. Select **Last 5 hours**, **Last 7 days**, **This month** or **All limits**. Check the name or scope before you confirm with **Reset quota**. You cannot undo a reset.
+
+Only the selected limits start over. The amounts you set, anonymous usage and report history stay the same.
+After a monthly reset, **This month** still shows the full amount. **Counted toward monthly limit** appears when the two amounts differ.
+
+A managed request that started before the reset stays out of the new count, even if it finishes later.
+An organization agent turn counts when the server records its usage, so a turn already running at a monthly reset counts toward the new allowance.
+
+#### Review requests
+
+Members who reach a limit can select **Ask for more** in chat even when their meters are hidden. They can also ask from **Your usage** when it is visible. **Request sent** means one request is pending. Members cannot open another until you resolve it.
+
+Check **Usage requests** in **Usage → Limits**. If email is configured, the server tries to notify each current admin separately.
+The email includes the member's email address and a link to **Usage → Limits**. It contains no costs or chat content.
+The request stays open even if delivery fails or you reset the quota separately.
+
+Choose **Review** beside the member's email. Check their usage and the limit they reached.
+
+- For a 5-hour or 7-day request, **Reset quota** starts that window over for this member alone. The limit stays the same.
+- For a monthly request, you can raise the limit while the member is still at or above it. Enter more than both the current limit and the amount counted toward it. **Raise limit** sets a monthly limit for this member that overrides any group limit.
+- **Dismiss request** closes any request without changing usage or limits.
 
 ## Policies
 

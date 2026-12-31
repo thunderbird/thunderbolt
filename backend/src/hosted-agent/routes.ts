@@ -37,13 +37,14 @@ import {
   RetryError,
   stepCountIs,
   streamText,
+  type ErrorHandler,
   type LanguageModel,
   type LanguageModelUsage,
   type ModelMessage,
   type StepResult,
   type ToolSet,
 } from 'ai'
-import { Elysia, type AnyElysia } from 'elysia'
+import { Elysia, type AnyElysia, type Context } from 'elysia'
 import type { Logger } from 'pino'
 import { parseAgentChatRequest } from './history'
 import { maxToolCallsPerReply } from './limits'
@@ -125,13 +126,13 @@ type AgentRunRequest = {
   /** The request's own, which aborts when the visitor leaves. */
   signal: AbortSignal
   /** Headers the route has set, sent with the stream. */
-  responseHeaders: object
+  responseHeaders: Context['set']['headers']
   loaded: AgentMcpToolsResult
   model: LanguageModel
 }
 
 /** Upstream HTTP status of a failed run. Retried failures arrive wrapped in a `RetryError`. */
-const getUpstreamStatus = (error: unknown): number | undefined => {
+const getUpstreamStatus = (error: Parameters<ErrorHandler>[0]): number | undefined => {
   const cause = RetryError.isInstance(error) ? error.lastError : error
   return APICallError.isInstance(cause) ? cause.statusCode : undefined
 }
@@ -141,7 +142,7 @@ const getUpstreamStatus = (error: unknown): number | undefined => {
  * limit, so it skips its automatic retries; anything else keeps the AI SDK's generic text. Never includes the
  * upstream message, URL or body, which can echo the conversation or a key.
  */
-const getStreamErrorText = (error: unknown): string =>
+const getStreamErrorText = (error: Parameters<ErrorHandler>[0]): string =>
   getUpstreamStatus(error) === 429 ? JSON.stringify({ error: 'Too many requests', status: 429 }) : 'An error occurred.'
 
 const createRunInProgressResponse = (): Response =>
@@ -264,7 +265,7 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
     let wasRefusedUpstream = false
     let hasFinishedStep = false
     /** Name and status only: provider error messages and bodies can echo conversation content. */
-    const logRunFailure = (error: unknown) => {
+    const logRunFailure: ErrorHandler = (error) => {
       // PostHog capture for the hosted agent is deferred to the usage/analytics follow-up (GTM-31).
       const errorName = error instanceof Error ? error.name : undefined
       // A call counts as refused only when the provider answered every attempt with an error status. A network
@@ -485,7 +486,6 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
         const { promptTokens, outputTokens } = maxRunTokens(JSON.stringify(chatRequest.value))
         const admission = await admitManagedRequest({
           database,
-          settings,
           identity,
           user: ctx.user,
           usageLimits: { auth, database },

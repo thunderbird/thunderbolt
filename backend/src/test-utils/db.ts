@@ -10,6 +10,7 @@ import { resolve } from 'path'
 import type { db as DbType } from '../db/client'
 import * as schema from '../db/schema'
 import { ensureImplicitOrganization } from '../identity/organization'
+import { setUsageQuotas } from './usage-quotas'
 
 /**
  * Run the shared client's `transaction()` calls as savepoints of the test's open transaction, one at a time. A real
@@ -69,6 +70,7 @@ class TestDbManager {
     const migrationsFolder = resolve(import.meta.dir, '../../drizzle')
     await migrate(this.db, { migrationsFolder })
     await ensureImplicitOrganization(this.db)
+    await setUsageQuotas(this.db, {})
     nestTransactions(this.client)
     this.initialized = true
   }
@@ -135,12 +137,15 @@ export type IsolatedTestDb = {
  * threads open without an explicit close, crashing Bun with exit code 99 under
  * `--rerun-each` (see test-setup.ts).
  */
-export const createIsolatedTestDb = async (): Promise<IsolatedTestDb> => {
+export const createIsolatedTestDb = async ({ withUsageQuotas = true } = {}): Promise<IsolatedTestDb> => {
   const client = new PGlite()
   const db = drizzle({ client, schema })
   const migrationsFolder = resolve(import.meta.dir, '../../drizzle')
   await migrate(db, { migrationsFolder })
   await ensureImplicitOrganization(db)
+  if (withUsageQuotas) {
+    await setUsageQuotas(db, {})
+  }
   return {
     client,
     db,

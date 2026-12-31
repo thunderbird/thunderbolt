@@ -44,6 +44,45 @@ describe('createAdminApi', () => {
     expect(await addMember.json()).toEqual({ userId: 'u1' })
   })
 
+  it('reads quota settings, sends a sparse patch and validates before writing', async () => {
+    const settings = {
+      anonymousFiveHourCents: 1,
+      anonymousSevenDayCents: null,
+      registeredFiveHourCents: null,
+      registeredSevenDayCents: null,
+    }
+    const { api, requests } = setup({ body: settings })
+    expect(await api.usageQuotas.get()).toEqual(settings)
+    expect(await api.usageQuotas.update({ anonymousFiveHourCents: 1 })).toEqual(settings)
+    expect(() => api.usageQuotas.update({})).toThrow()
+    expect(requests.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+      ['GET', '/v1/admin/usage-quotas'],
+      ['PATCH', '/v1/admin/usage-quotas'],
+    ])
+    expect(await requests[1].json()).toEqual({ anonymousFiveHourCents: 1 })
+  })
+  it('passes the request cursor, encodes the id, and accepts empty resolution and reset responses', async () => {
+    const page = { items: [], nextCursor: 'two' }
+    const list = setup({ body: page })
+    expect(await list.api.usageRequests.list({ cursor: 'a/b', limit: 4 })).toEqual(page)
+    const url = new URL(list.requests[0].url)
+    expect(url.pathname).toBe('/v1/admin/usage-requests')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ cursor: 'a/b', limit: '4' })
+    const { api, requests } = setup({ status: 204 })
+    await api.usageRequests.resolve('a/b', { action: 'reset' })
+    await api.usageQuotas.reset({ target: { kind: 'organization' }, window: 'all' })
+    expect(requests.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+      ['POST', '/v1/admin/usage-requests/a%2Fb/resolve'],
+      ['POST', '/v1/admin/usage-resets'],
+    ])
+    expect(await requests[0].json()).toEqual({ action: 'reset' })
+    expect(await requests[1].json()).toEqual({ target: { kind: 'organization' }, window: 'all' })
+    const stale = setup({ status: 409, body: { code: 'USAGE_LIMIT_CHANGED' } })
+    await expect(stale.api.usageRequests.resolve('id', { action: 'raise', limitCents: 100 })).rejects.toMatchObject({
+      status: 409,
+      code: 'USAGE_LIMIT_CHANGED',
+    })
+  })
   it('reads and changes the org policies', async () => {
     const policies = { ...orgPolicyDefaults, personal_models_allowed: false }
     const { api, requests } = setup({ body: policies })
@@ -247,9 +286,9 @@ describe('createAdminApi', () => {
 
   it('throws the API error code', async () => {
     const { api, onAdminRequired } = setup({ status: 409, body: { code: 'GROUP_NAME_TAKEN' } })
-    const error = await api.groups.create({ name: 'Ops' }).catch((caught: unknown) => caught)
-    expect(error).toBeInstanceOf(AdminApiError)
-    expect(error).toMatchObject({ status: 409, code: 'GROUP_NAME_TAKEN' })
+    const result = api.groups.create({ name: 'Ops' })
+    await expect(result).rejects.toBeInstanceOf(AdminApiError)
+    await expect(result).rejects.toMatchObject({ status: 409, code: 'GROUP_NAME_TAKEN' })
     expect(onAdminRequired).not.toHaveBeenCalled()
   })
 

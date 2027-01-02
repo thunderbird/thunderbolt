@@ -218,7 +218,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The merge commit and its base parent, for the changed-test re-run.
+          fetch-depth: 2
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -237,7 +238,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Background steps run beside the tests, each with its own log. The last step fails the job if one failed.
       - name: Type check
+        id: type-check
+        background: true
         run: bun run tsc --noEmit
 
       # Its own step: the root config does not include scripts/delta, and the weekly QA
@@ -246,6 +250,8 @@ jobs:
         run: bun run tsc -p scripts/delta/tsconfig.json
 
       - name: Lint
+        id: lint
+        background: true
         run: bun run lint
 
       - name: Check source license notices
@@ -257,6 +263,12 @@ jobs:
         env:
           RERUN_EACH: ${{ github.event_name == 'push' && 5 || 1 }}
         run: bun run test:ci
+
+      # Starts after the tests above, so its compiler does not compete with them and the type check for memory.
+      - name: Check performance harness
+        id: performance-harness
+        background: true
+        run: bun run test:performance
 
       - name: Run Docker-backed tests
         env:
@@ -271,8 +283,8 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bun scripts/rerun-changed-tests.ts docker
 
-      - name: Check performance harness
-        run: bun run test:performance
+      - name: Wait for the background checks
+        wait: [type-check, lint, performance-harness]
 
   # Main-only: the production build with source maps for PostHog, and the coverage and bundle-size
   # baseline that pr-metrics.yml compares pull requests against. A job of its own, in parallel with

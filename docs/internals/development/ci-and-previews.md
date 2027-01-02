@@ -69,6 +69,10 @@ on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 Inside the `rust` job, the build, lint and tests of `crates/thunderbolt-acp-client` run only when `crates/**`
 or `ci.yml` changed.
 
+In `typescript`, the type check and the lint are background steps beside the tests, so an error in either no longer
+stops the job early. The performance harness is one too, but it starts after `test:ci`. The last step waits for all
+three and fails the job if one failed.
+
 `license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
 header in `admin/`.
 
@@ -97,6 +101,10 @@ license-check).
   PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
   was most of the critical path. Push to `main` still runs every suite 5x. The backend and QA suites do it as five
   parallel `backend-tests` and `qa-tests` runs, each a randomized pass over the whole suite on its own runner.
+- `test:ci` runs the `src/` and `admin/` suites on four worker processes, and `test:office:ci` its three files on
+  three (`--parallel=<n> --no-isolate`). Without `--no-isolate`, Bun reloads every module for each file, which is
+  much slower. A worker shares modules between its files, as one process does, but takes the next file when it is
+  free, so `--seed` does not repeat the order of the files.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
   one of `main`'s `backend-tests` or `qa-tests` runs: each is a separate process with its own seed, which `bun test`

@@ -18,6 +18,7 @@ export const providerCatalog = {
   tinfoil: { name: 'Tinfoil', capabilities: ['models', 'search'], oauth: true, requiresUrl: false },
   otari: { name: 'Otari', capabilities: ['models', 'search'], oauth: true, requiresUrl: true },
   openrouter: { name: 'OpenRouter', capabilities: ['models'], oauth: true, requiresUrl: false },
+  trustedrouter: { name: 'TrustedRouter', capabilities: ['models'], oauth: false, requiresUrl: false },
   openai: { name: 'OpenAI', capabilities: ['models'], oauth: true, requiresUrl: false },
   anthropic: { name: 'Anthropic', capabilities: ['models'], oauth: false, requiresUrl: false },
   custom: { name: 'OpenAI-compatible', capabilities: ['models'], oauth: false, requiresUrl: true },

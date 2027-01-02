@@ -6,7 +6,7 @@ import type { I18n } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { SiAnthropic } from '@icons-pack/react-simple-icons'
-import { Server } from 'lucide-react'
+import { Server, ShieldCheck } from 'lucide-react'
 
 import openAiLogoSrc from '@/assets/openai.svg'
 import { providerCatalog } from '@/providers/catalog'
@@ -29,6 +29,7 @@ const providerBrandNames: Record<Exclude<Model['provider'], 'thunderbolt' | 'cus
   otari: providerCatalog.otari.name,
   openai: providerCatalog.openai.name,
   openrouter: providerCatalog.openrouter.name,
+  trustedrouter: providerCatalog.trustedrouter.name,
   anthropic: providerCatalog.anthropic.name,
 }
 
@@ -73,6 +74,8 @@ export const ModelProviderIcon = ({ model, className }: { model: PresentedModel;
       return <img src={openAiLogoSrc} alt="" className={cn('size-5 dark:invert', className)} />
     case 'anthropic':
       return <SiAnthropic className={cn('size-5', className)} aria-hidden="true" />
+    case 'trustedrouter':
+      return <ShieldCheck className={cn('size-5 text-muted-foreground', className)} aria-hidden="true" />
     case 'openrouter':
     case 'tinfoil':
     case 'otari':

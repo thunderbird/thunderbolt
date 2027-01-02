@@ -5,7 +5,7 @@
 import exaLogo from '@/assets/exa.svg'
 import tavilyLogo from '@/assets/tavily.svg'
 import { SiAnthropic, SiBrave } from '@icons-pack/react-simple-icons'
-import { Server } from 'lucide-react'
+import { Server, ShieldCheck } from 'lucide-react'
 import type { ReactNode } from 'react'
 import openAiLogo from '@/assets/openai.svg'
 import { ProviderBrandLogo } from '@/components/provider-brand-logo'
@@ -16,6 +16,7 @@ const providerIcons: Record<ConnectionProviderId, () => ReactNode> = {
   openai: () => <img src={openAiLogo} className="size-5 dark:invert" alt="" />,
   anthropic: () => <SiAnthropic className="size-5" aria-hidden="true" />,
   openrouter: () => <ProviderBrandLogo provider="openrouter" className="size-5" />,
+  trustedrouter: () => <ShieldCheck className="size-5" aria-hidden="true" />,
   tinfoil: () => <ProviderBrandLogo provider="tinfoil" className="size-5" />,
   otari: () => <ProviderBrandLogo provider="otari" className="size-5" />,
   brave: () => <SiBrave className="size-5" color="default" aria-hidden="true" />,

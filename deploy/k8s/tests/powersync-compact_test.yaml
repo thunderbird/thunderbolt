@@ -1,0 +1,47 @@
+suite: PowerSync compaction CronJob
+templates:
+  - templates/powersync.yaml
+tests:
+  - it: compacts sync storage daily on its own pod label, never overlapping
+    documentSelector:
+      path: kind
+      value: CronJob
+    set:
+      powersync.image.repository: example.test/powersync
+      powersync.image.tag: pinned-tag
+    asserts:
+      - equal: { path: metadata.name, value: powersync-compact }
+      - equal: { path: spec.schedule, value: '0 3 * * *' }
+      - equal: { path: spec.concurrencyPolicy, value: Forbid }
+      - equal: { path: spec.jobTemplate.spec.activeDeadlineSeconds, value: 10800 }
+      - equal: { path: spec.jobTemplate.spec.backoffLimit, value: 2 }
+      - equal: { path: spec.jobTemplate.spec.template.spec.restartPolicy, value: OnFailure }
+      - equal: { path: spec.jobTemplate.spec.template.metadata.labels.app, value: powersync-compact }
+      - equal: { path: 'spec.jobTemplate.spec.template.spec.containers[0].image', value: 'example.test/powersync:pinned-tag' }
+      - equal: { path: 'spec.jobTemplate.spec.template.spec.containers[0].args', value: ['compact'] }
+      - equal: { path: 'spec.jobTemplate.spec.template.spec.volumes[0].configMap.name', value: powersync-config }
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: PS_STORAGE_URI
+            value: 'postgresql://postgres:$(THUNDERBOLT_POSTGRES_PASSWORD)@postgres:5432/powersync_storage'
+
+  - it: carries the chart-wide pod annotations
+    documentSelector:
+      path: kind
+      value: CronJob
+    set:
+      podAnnotations: { team: everyone }
+    asserts:
+      - equal: { path: spec.jobTemplate.spec.template.metadata.annotations.team, value: everyone }
+
+  - it: the Deployment keeps the same storage env
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PS_STORAGE_URI
+            value: 'postgresql://postgres:$(THUNDERBOLT_POSTGRES_PASSWORD)@postgres:5432/powersync_storage'

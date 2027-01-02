@@ -6,24 +6,27 @@ If you only want to see Thunderbolt working, we recommend [Docker Compose](./doc
 
 ## What the chart deploys
 
-| Workload     | Runs as     | Notes                                                                                                     |
-| ------------ | ----------- | --------------------------------------------------------------------------------------------------------- |
-| Frontend     | Deployment  | The chat app, served as static files.                                                                     |
-| Backend      | Deployment  | The API. Health-probed, migrates the database on startup.                                                 |
-| Admin server | Deployment  | The admin API, run from the backend image. Cluster-internal only, see [Admin server](#admin-server).      |
-| PostgreSQL   | StatefulSet | One instance with a persistent volume. Holds the app and sync databases.                                  |
-| PowerSync    | Deployment  | The sync service that keeps devices in agreement.                                                         |
-| Keycloak     | Deployment  | Identity provider, unless `keycloak.enabled=false`. Its sign-in configuration is imported when it starts. |
-| Marketing    | Deployment  | The landing page and these docs. Deployed unconditionally.                                                |
-| Ingress      | Ingress     | Routes every path to the right service.                                                                   |
+| Workload             | Runs as     | Notes                                                                                                     |
+| -------------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
+| Frontend             | Deployment  | The chat app, served as static files.                                                                     |
+| Backend              | Deployment  | The API. Health-probed, migrates the database on startup.                                                 |
+| Admin server         | Deployment  | The admin API, run from the backend image. Cluster-internal only, see [Admin server](#admin-server).      |
+| PostgreSQL           | StatefulSet | One instance with a persistent volume. Holds the app and sync databases.                                  |
+| PowerSync            | Deployment  | The sync service that keeps devices in agreement.                                                         |
+| PowerSync compaction | CronJob     | Compacts the sync service's storage daily.                                                                |
+| Keycloak             | Deployment  | Identity provider, unless `keycloak.enabled=false`. Its sign-in configuration is imported when it starts. |
+| Marketing            | Deployment  | The landing page and these docs. Deployed unconditionally.                                                |
+| Ingress              | Ingress     | Routes every path to the right service.                                                                   |
 
 Replica counts are configurable for `frontend`, `backend` and `marketing`. PostgreSQL is fixed at one instance and the chart has no high-availability database option. Keycloak and PowerSync expose a `replicas` value but must stay at one: the bundled Keycloak keeps its database inside the pod, so each replica would hold a different one, and PowerSync runs the `unified` role with a single replicator.
+
+The `powersync-compact` CronJob compacts the sync service's storage daily at 03:00 in the cluster's controller time zone (usually UTC). Run it now with `kubectl create job --from=cronjob/powersync-compact compact-manual-1 -n thunderbolt`, using a new job name each time and not near 03:00, since a manual run ignores the overlap guard.
 
 ## Prerequisites
 
 | You need               | Detail                                                                                                                      |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| A cluster              | Any conformant cluster serving `networking.k8s.io/v1` Ingress (Kubernetes 1.19 or newer).                                   |
+| A cluster              | Any conformant cluster serving `networking.k8s.io/v1` Ingress (Kubernetes 1.21 or newer, for `batch/v1` CronJob).           |
 | Helm and kubectl       | Helm 3.8 or newer, which is where installing a chart straight from OCI became stable.                                       |
 | An ingress controller  | Use a maintained controller that supports the PowerSync path rewrite. The examples use Traefik on Kubernetes 1.30 or newer. |
 | A default StorageClass | PostgreSQL claims a 5 GiB volume on install.                                                                                |

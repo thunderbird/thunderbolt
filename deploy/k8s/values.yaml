@@ -265,7 +265,7 @@ powersync:
   # -- Pod annotations applied to powersync pods. Merged with top-level
   # `podAnnotations`; these win on key conflict.
   podAnnotations: {}
-  # -- Pod resource requests/limits for the powersync container.
+  # -- Pod resource requests/limits for the powersync and powersync-compact containers.
   resources: {}
 
 # =============================================================================

@@ -197,6 +197,8 @@ There is no high availability: one copy of each service, and one NAT gateway in 
 
 Nothing autoscales. Service sizes are fixed, so growing the deployment means changing them.
 
+Fargate does not compact sync storage; schedule the powersync task with command `compact` yourself.
+
 Keycloak runs in its development mode. Don't serve real users from it; point the API at your own identity provider instead.
 
 Two more Fargate specifics:

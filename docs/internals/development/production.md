@@ -14,6 +14,7 @@ Everything runs in Render's Ohio (US East) region.
 | `thunderbolt`           | The web app at `app.thunderbolt.io`                       | The repo, `main`, repo root, published from `dist`                                         | On every merge to `main`     |
 | `thunderbolt-marketing` | The website at `thunderbolt.io` (apex redirects to `www`) | The repo, `main`, root `web`, published from `web/dist`                                    | On merges that change `web/` |
 | `powersync`             | Sync                                                      | The image `ghcr.io/thunderbird/thunderbolt/thunderbolt-powersync`, pinned to a version tag | By hand only                 |
+| `powersync-compact`     | Daily compaction of PowerSync storage                     | The same `thunderbolt-powersync` image and tag as `powersync`, as a Render cron job        | Daily at 08:00 UTC           |
 | `thunderbolt-postgres`  | The database (Postgres 18)                                | Render managed Postgres                                                                    | n/a                          |
 
 The admin server for the org admin screens is a separate Render service.
@@ -45,7 +46,8 @@ What each setting does is in [Configuration](../../self-hosting/configuration.md
 
 - Runs the published PowerSync image at a fixed tag. The sync rules are baked into the image, so the tag is what decides which sync rules production runs.
 - **It changes only by hand:** edit the image tag in the service's settings, or use **Manual Deploy → Deploy latest reference**. Roll `beta-powersync` first and check sync on beta (see [Beta](#beta)), then roll this service. This is the manual roll in the two-PR rule for synced tables ([PR flow for adding tables](../architecture/powersync-account-devices.md#pr-flow-for-adding-tables)).
-- Environment: `PS_JWT_KEY_BASE64`, `PS_JWT_KID`, `PS_PG_URI`, `PS_STORAGE_URI`, `PS_SYNC_CONFIG_VERSION`.
+- Environment, from the linked environment group `powersync-env`, shared with `powersync-compact`: `PS_JWT_KEY_BASE64`, `PS_JWT_KID`, `PS_PG_URI`, `PS_STORAGE_URI`, `PS_SYNC_CONFIG_VERSION`.
+- **`powersync-compact` compacts PowerSync's storage.** It is a cron job on the same image and tag as this service, Docker Command `compact`, schedule `0 8 * * *` UTC, linked to `powersync-env`. Roll its tag with the service.
 
 ### `thunderbolt-postgres`
 
@@ -62,10 +64,12 @@ A `Beta` environment sits beside production, also in Ohio. It is a production-li
 | `thunderbolt-beta-api`      | The beta API at `api-beta.thunderbolt.io`                                      | Same as `thunderbolt-cloud`                                                          | On every merge to `main` |
 | `thunderbolt-beta`          | The beta web app at `beta.thunderbolt.io`                                      | Same as `thunderbolt`                                                                | On every merge to `main` |
 | `beta-powersync`            | Beta sync                                                                      | The same `thunderbolt-powersync` image as production, pinned to the same version tag | By hand only             |
+| `beta-powersync-compact`    | Daily compaction of beta PowerSync storage                                     | The same `thunderbolt-powersync` image and tag as `beta-powersync`, as a cron job    | Daily at 08:00 UTC       |
 | `thunderbolt-beta-postgres` | The beta database, which also holds PowerSync's storage in a separate database | Render managed Postgres, with logical replication enabled                            | n/a                      |
 
 - The beta API reads the linked environment group `Beta`. Its PowerSync variables are `POWERSYNC_URL`, `POWERSYNC_JWT_SECRET`, `POWERSYNC_JWT_KID` and `POWERSYNC_TOKEN_EXPIRY_SECONDS`.
-- `beta-powersync` has the same variables as production's `powersync`, set on the service: `PS_PG_URI`, `PS_STORAGE_URI`, `PS_JWT_KEY_BASE64`, `PS_JWT_KID` and `PS_SYNC_CONFIG_VERSION`.
+- `beta-powersync` has the same variables as production's `powersync`, from the linked environment group `beta-powersync-env`: `PS_PG_URI`, `PS_STORAGE_URI`, `PS_JWT_KEY_BASE64`, `PS_JWT_KID` and `PS_SYNC_CONFIG_VERSION`.
+- `beta-powersync-compact` is a cron job on the same image and tag as `beta-powersync`, Docker Command `compact`, schedule `0 8 * * *` UTC, linked to `beta-powersync-env`. Roll its tag with the service.
 - Beta's PowerSync uses a dedicated replication user and a separate storage user and database, so rotating the default database credential never breaks sync.
 
 ## Rolling back
@@ -80,7 +84,7 @@ A rollback from the dashboard turns auto-deploy off for that service, so merges 
 
 **A release with a migration.** Code rolls back; the schema stays. Migrations are forward-only and run at startup, so the older code runs against the newer schema. That's safe only because every migration expands before it contracts (see [the migration rule](release-owner.md#migration-rule-expand-then-contract)). Never hand-edit the schema to undo a migration. If a migration damaged data, restore the database (below).
 
-**The database.** Use **Recovery → Restore database** and pick a time before the problem. Render restores into a new database rather than overwriting the current one, so point `DATABASE_URL` (in the `Production` environment group) and the `powersync` service's `PS_PG_URI` at the restored database and redeploy both services. Anything written after the restore point is lost. **If a migration caused the damage, roll the API back to a version without it before redeploying:** the restored database no longer records that migration as applied, so the same code would run it again at startup. Keep auto-deploy off until the team has agreed how to take that migration out of `main`. It has already run on other databases (previews, and self-hosted installs on that release), so removing or undoing it needs a plan, not a quick revert or an edit.
+**The database.** Use **Recovery → Restore database** and pick a time before the problem. Render restores into a new database rather than overwriting the current one, so point `DATABASE_URL` (in the `Production` environment group) and `PS_PG_URI` (in the `powersync-env` environment group) at the restored database and redeploy both services. Anything written after the restore point is lost. **If a migration caused the damage, roll the API back to a version without it before redeploying:** the restored database no longer records that migration as applied, so the same code would run it again at startup. Keep auto-deploy off until the team has agreed how to take that migration out of `main`. It has already run on other databases (previews, and self-hosted installs on that release), so removing or undoing it needs a plan, not a quick revert or an edit.
 
 **PowerSync.** Set the image tag back to the previous version and deploy.
 

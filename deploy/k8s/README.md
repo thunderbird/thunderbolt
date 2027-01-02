@@ -295,15 +295,15 @@ The suites live in [`tests/`](tests/) and run in CI whenever the chart changes. 
 
 ## Templates
 
-| Template          | Resources             | Purpose                                                                          |
-| ----------------- | --------------------- | -------------------------------------------------------------------------------- |
-| `secrets.yaml`    | Secret                | OIDC, Keycloak, PowerSync JWT, Postgres, Better Auth credentials                 |
-| `configmaps.yaml` | ConfigMaps            | PowerSync config, Keycloak realm, Postgres init SQL                              |
-| `postgres.yaml`   | StatefulSet + Service | PostgreSQL with WAL replication + PVC; hosts app DB and PowerSync bucket storage |
-| `backend.yaml`    | Deployment + Service  | Bun API with health probes                                                       |
-| `admin.yaml`      | Deployment + Service  | Admin server, cluster-internal; optional Ingress of its own                      |
-| `frontend.yaml`   | Deployment + Service  | nginx SPA                                                                        |
-| `marketing.yaml`  | Deployment + Service  | Astro site: marketing, blog and docs                                             |
-| `keycloak.yaml`   | Deployment + Service  | OIDC provider with realm import                                                  |
-| `powersync.yaml`  | Deployment + Service  | Real-time sync engine                                                            |
-| `ingress.yaml`    | Ingress               | Path-based routing                                                               |
+| Template          | Resources                      | Purpose                                                                          |
+| ----------------- | ------------------------------ | -------------------------------------------------------------------------------- |
+| `secrets.yaml`    | Secret                         | OIDC, Keycloak, PowerSync JWT, Postgres, Better Auth credentials                 |
+| `configmaps.yaml` | ConfigMaps                     | PowerSync config, Keycloak realm, Postgres init SQL                              |
+| `postgres.yaml`   | StatefulSet + Service          | PostgreSQL with WAL replication + PVC; hosts app DB and PowerSync bucket storage |
+| `backend.yaml`    | Deployment + Service           | Bun API with health probes                                                       |
+| `admin.yaml`      | Deployment + Service           | Admin server, cluster-internal; optional Ingress of its own                      |
+| `frontend.yaml`   | Deployment + Service           | nginx SPA                                                                        |
+| `marketing.yaml`  | Deployment + Service           | Astro site: marketing, blog and docs                                             |
+| `keycloak.yaml`   | Deployment + Service           | OIDC provider with realm import                                                  |
+| `powersync.yaml`  | Deployment + Service + CronJob | Real-time sync engine and its daily compaction                                   |
+| `ingress.yaml`    | Ingress                        | Path-based routing                                                               |

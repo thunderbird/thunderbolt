@@ -97,7 +97,75 @@ export const validateComparison = (beforeInput: unknown, afterInput: unknown) =>
   return { before, after }
 }
 
-if (import.meta.main) {
+const budgetSchema = z.record(z.string(), z.record(z.string(), z.record(z.string(), z.number().finite())))
+const syncScaleReportSchema = z.object({
+  measurement: z.literal('sync-scale-v1'),
+  profile: z.string().min(1),
+  chats: z.number().int().positive(),
+  scenarios: z.record(z.string(), z.record(z.string(), z.number().nullable().optional())),
+})
+
+export type BudgetRow = {
+  metric: string
+  value: number | null
+  ceiling: number | null
+  status: 'ok' | 'over' | 'missing' | 'unmeasured' | 'no-ceiling'
+}
+
+const budgetStatus = (value: number | null, ceiling: number): BudgetRow['status'] => {
+  if (value === null) {
+    return 'missing'
+  }
+  if (value <= 0) {
+    return 'unmeasured'
+  }
+  return value > ceiling ? 'over' : 'ok'
+}
+
+/**
+ * Check a sync-scale report against the committed ceilings under its `profile@chats` key. A value over its ceiling is
+ * `over`; a scenario or metric the baseline names but the report lacks is `missing`; a value of zero or less means the
+ * run measured nothing and is `unmeasured`; a key the baseline lacks (a run at another size) is a single `no-ceiling`
+ * row. Every status but `ok` fails the budget.
+ */
+export const checkBudget = (baselineInput: unknown, reportInput: unknown): BudgetRow[] => {
+  const baseline = budgetSchema.parse(baselineInput)
+  const report = syncScaleReportSchema.parse(reportInput)
+  const key = `${report.profile}@${report.chats}`
+  const ceilings = baseline[key]
+  if (!ceilings) {
+    return [{ metric: key, value: null, ceiling: null, status: 'no-ceiling' }]
+  }
+  return Object.entries(ceilings).flatMap(([scenario, metrics]) =>
+    Object.entries(metrics).map(([name, ceiling]): BudgetRow => {
+      const value = report.scenarios[scenario]?.[name] ?? null
+      return { metric: `${scenario}/${name}`, value, ceiling, status: budgetStatus(value, ceiling) }
+    }),
+  )
+}
+
+const runBudget = async (baselinePath: string, reportPath: string) => {
+  const rows = checkBudget(
+    JSON.parse(await readFile(baselinePath, 'utf8')),
+    JSON.parse(await readFile(reportPath, 'utf8')),
+  )
+  console.log('| Metric | Value | Ceiling | Status |')
+  console.log('| --- | ---: | ---: | --- |')
+  for (const { metric, value, ceiling, status } of rows) {
+    console.log(`| ${metric} | ${value ?? 'n/a'} | ${ceiling ?? 'n/a'} | ${status} |`)
+  }
+  if (rows.some(({ status }) => status !== 'ok')) {
+    process.exitCode = 1
+  }
+}
+
+if (import.meta.main && process.argv[2] === '--budget') {
+  const [baselinePath, reportPath] = process.argv.slice(3)
+  if (!baselinePath || !reportPath) {
+    throw new Error('Usage: bun scripts/performance/compare.ts --budget baseline.json sync-scale-report.json')
+  }
+  await runBudget(baselinePath, reportPath)
+} else if (import.meta.main) {
   const [beforePath, afterPath] = process.argv.slice(2)
   if (!beforePath || !afterPath) {
     throw new Error('Usage: bun scripts/performance/compare.ts before.json after.json')

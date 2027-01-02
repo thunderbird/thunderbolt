@@ -22,6 +22,12 @@ export const sql = postgres(`postgresql://postgres:postgres@${servicesHost}:${po
   onnotice: () => {},
 })
 
+/** PowerSync's own storage database, where `bucket_data` holds every op the service has queued for devices. */
+export const storageSql = postgres(`postgresql://postgres:postgres@${servicesHost}:${postgresPort}/powersync_storage`, {
+  max: 1,
+  onnotice: () => {},
+})
+
 const poll = async <T>(load: () => Promise<T | null>, timeoutMs = 20_000): Promise<T> => {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -36,6 +42,7 @@ const poll = async <T>(load: () => Promise<T | null>, timeoutMs = 20_000): Promi
 
 export const closeE2eeDb = async (): Promise<void> => {
   await sql.end()
+  await storageSql.end()
 }
 
 // =============================================================================
@@ -808,4 +815,27 @@ export const seedV2Metadata = async (userId: string, input: SeedV2MetadataInput)
     `
     await tx`INSERT INTO wrapped_keys (key_id, user_id, wrapped_key) VALUES ('0', ${userId}, ${input.wrappedDek0})`
   })
+}
+
+// =============================================================================
+// PowerSync storage
+// =============================================================================
+
+/**
+ * What the sync service queued for one message row: `total` is the bytes of every op written for it, `final` the
+ * bytes of the last one. A turn saved once would have total equal to final; every extra save adds a copy.
+ */
+export const messageWriteBytes = async (userId: string, rowId: string): Promise<{ total: number; final: number }> => {
+  const rows = await storageSql<{ op: string; size: number }[]>`
+    SELECT op, octet_length(data) AS size
+    FROM powersync.bucket_data
+    WHERE table_name = 'chat_messages'
+      AND row_id = ${rowId}
+      AND bucket_name LIKE ${`%${userId}%`}
+      AND group_id IN (SELECT id FROM powersync.sync_rules WHERE state = 'ACTIVE')
+    ORDER BY op_id
+  `
+  const total = rows.reduce((sum, row) => sum + Number(row.size ?? 0), 0)
+  const last = rows.filter((row) => row.op === 'PUT').at(-1)
+  return { total, final: Number(last?.size ?? 0) }
 }

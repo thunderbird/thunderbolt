@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, test } from 'bun:test'
-import { readFullReport, validateComparison } from './compare'
+import { describe, expect, test } from 'bun:test'
+import { checkBudget, readFullReport, validateComparison } from './compare'
 
 const report = {
   schemaVersion: 1,
@@ -54,4 +54,50 @@ test('rejects other report families, malformed measurements and incomplete repet
   expect(() => readFullReport({ ...report, samples: report.samples.slice(1) })).toThrow('repetition')
   expect(() => readFullReport({ ...report, runs: undefined })).toThrow()
   expect(() => validateComparison(report, { ...report, schemaVersion: 3 })).toThrow('schemaVersion')
+})
+
+describe('checkBudget', () => {
+  const baseline = { 'heavy@2000': { new: { msToFullSync: 100, bytesReceived: 1000 }, returning: { opsReceived: 10 } } }
+  const syncReport = (scenarios: Record<string, Record<string, number>>, chats = 2000) => ({
+    measurement: 'sync-scale-v1',
+    profile: 'heavy',
+    chats,
+    scenarios,
+  })
+  const passing = { new: { msToFullSync: 90, bytesReceived: 1000 }, returning: { opsReceived: 5 } }
+
+  test('passes values at or under their ceilings', () => {
+    const rows = checkBudget(baseline, syncReport(passing))
+    expect(rows.map(({ status }) => status)).toEqual(['ok', 'ok', 'ok'])
+  })
+
+  test('flags a value over its ceiling', () => {
+    const rows = checkBudget(baseline, syncReport({ ...passing, new: { msToFullSync: 101, bytesReceived: 1000 } }))
+    expect(rows.find(({ metric }) => metric === 'new/msToFullSync')).toMatchObject({ value: 101, status: 'over' })
+  })
+
+  test('flags a missing metric and a missing scenario', () => {
+    const noMetric = checkBudget(baseline, syncReport({ ...passing, new: { msToFullSync: 90 } }))
+    expect(noMetric.find(({ metric }) => metric === 'new/bytesReceived')?.status).toBe('missing')
+    const noScenario = checkBudget(baseline, syncReport({ new: passing.new }))
+    expect(noScenario.find(({ metric }) => metric === 'returning/opsReceived')?.status).toBe('missing')
+  })
+
+  test('flags a zero or negative value as unmeasured', () => {
+    const rows = checkBudget(baseline, syncReport({ ...passing, new: { msToFullSync: 0, bytesReceived: -1 } }))
+    expect(rows.filter(({ status }) => status === 'unmeasured').map(({ metric }) => metric)).toEqual([
+      'new/msToFullSync',
+      'new/bytesReceived',
+    ])
+  })
+
+  test('reports no ceiling for a profile@chats the baseline lacks', () => {
+    expect(checkBudget(baseline, syncReport(passing, 20000))).toEqual([
+      { metric: 'heavy@20000', value: null, ceiling: null, status: 'no-ceiling' },
+    ])
+  })
+
+  test('rejects reports that are not sync-scale reports', () => {
+    expect(() => checkBudget(baseline, report)).toThrow()
+  })
 })

@@ -49,11 +49,16 @@ const servicesHost = process.env.E2E_SERVICES_HOST ?? 'localhost'
 const passkeyRun = process.env.E2E_PASSKEY_ENABLED === 'true'
 const passkeySpecs = '**/e2e/e2ee/passkey-*.spec.ts'
 
+const fakeProviderPort = process.env.FAKE_PROVIDER_PORT ?? '9878'
+
 const databaseUrl = `postgresql://postgres:postgres@${servicesHost}:${postgresPort}/postgres`
 
 const backendEnv = (port: number, extra: Record<string, string> = {}): Record<string, string> => ({
   APP_URL: `http://localhost:${frontendPort}`,
   AUTH_MODE: 'consumer',
+  // Chat replies come from the fake provider that sync-catch-up.spec.ts starts.
+  ANTHROPIC_API_KEY: 'e2e-fake-provider-key',
+  ANTHROPIC_BASE_URL: `http://localhost:${fakeProviderPort}`,
   BETTER_AUTH_SECRET: 'e2e-test-secret-at-least-32-characters-long',
   SECRETS_ENCRYPTION_KEY: 'ZTJlLXNlY3JldHMta2V5LTAxMjM0NTY3ODlhYmNkZWY=',
   BETTER_AUTH_URL: `http://localhost:${port}`,

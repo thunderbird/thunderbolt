@@ -871,7 +871,7 @@ bash scripts/run-e2ee-powersync.sh                       # full suite
 bash scripts/run-e2ee-powersync.sh migration.spec.ts     # one spec
 ```
 
-The script boots `powersync-service/docker-compose.yml` on dedicated ports (5434/8081) and runs `playwright.e2ee.config.ts`. `migration.spec.ts` seeds a real legacy v1 account (hybrid CK envelopes + `__enc:<iv>:<ct>` rows) and proves zero data loss across the migrator, a later-joining follower, and a fresh recovery, plus the concurrent-migrator CAS and the below-min 426 guard. The `e2e/e2ee/attacks/` specs are the red-team regression gates — each names the threat-model claim it defends.
+The script boots `powersync-service/docker-compose.yml` on dedicated ports (5434/8081) and runs `playwright.e2ee.config.ts`. `migration.spec.ts` seeds a real legacy v1 account (hybrid CK envelopes + `__enc:<iv>:<ct>` rows) and proves zero data loss across the migrator, a later-joining follower, and a fresh recovery, plus the concurrent-migrator CAS and the below-min 426 guard. The `e2e/e2ee/attacks/` specs are the red-team regression gates — each names the threat-model claim it defends. `sync-catch-up.spec.ts` is the sync catch-up gate (project before messages, download progress, bounded write amplification, through a metering proxy at `e2e/sync-proxy.ts`) and runs the fake provider in-spec.
 
 ### Running it faster (local)
 

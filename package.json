@@ -39,6 +39,7 @@
     "perf:build": "bash scripts/performance/stack.sh build",
     "perf:serve": "bash scripts/performance/stack.sh serve",
     "perf:compare": "bun scripts/performance/compare.ts",
+    "perf:sync-scale": "E2EE_LOG_DIR=test-results/sync-scale-${SYNC_SCALE_PROFILE:-agent-heavy} E2EE_PLAYWRIGHT_CONFIG=playwright.sync-scale.config.ts bash scripts/run-e2ee-powersync.sh",
     "test:performance": "bun test scripts/performance/*.test.ts --timeout 5000 && tsc -p scripts/performance/tsconfig.json --noEmit",
     "tauri": "tauri",
     "tauri:dev:desktop": "tauri dev --config src-tauri/tauri.dev.conf.json",

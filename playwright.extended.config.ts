@@ -72,7 +72,8 @@ export default defineConfig({
     },
     {
       name: `extended-sync-${browsers[0].name}`,
-      testMatch: /\/sync-.*\.spec\.ts$/,
+      // Top-level e2e/sync-* only: the e2ee and perf sync specs need their own harness.
+      testMatch: /\/e2e\/sync-[^/]*\.spec\.ts$/,
       use: { ...browsers[0].device, baseURL: 'http://localhost:1424' },
     },
   ],

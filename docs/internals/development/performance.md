@@ -57,7 +57,7 @@ For attribution, add `--trace --pairs 1 --journeys typing` (or another journey).
 
 Historical schema-1 full-suite reports include substantial Playwright accessibility-query/assertion overhead. Keep them as broad discovery evidence, not app-only CPU measurements. Fixture version 2 adds a completed reasoning part for panel regressions; the full-suite comparator rejects changed fixtures, methodology or schema. Regenerate both sides when changing fixtures or instrumentation.
 
-The reviewed runners use report schema 3 for full/paired runs and schema 2 for startup/large-session runs. These versions add failure/cleanup diagnostics, stricter comparison validation, and pointer actionability checks before recording; startup also preserves redirect hops and out-of-order 304 metadata. Do not combine them with earlier reports. Failed artifact capture still attempts the remaining artifacts and browser/profile cleanup, writes an incomplete JSON report, and exits unsuccessfully. Full/paired runs reject a served entry script changing between repetitions. `perf:compare` accepts full-suite reports only and checks finite metrics plus one sample per scenario and run.
+The reviewed runners use report schema 3 for full/paired runs and schema 2 for startup/large-session runs. These versions add failure/cleanup diagnostics, stricter comparison validation, and pointer actionability checks before recording; startup also preserves redirect hops and out-of-order 304 metadata. Do not combine them with earlier reports. Failed artifact capture still attempts the remaining artifacts and browser/profile cleanup, writes an incomplete JSON report, and exits unsuccessfully. Full/paired runs reject a served entry script changing between repetitions. `perf:compare` accepts full-suite reports only (apart from `--budget`, which takes sync-scale reports) and checks finite metrics plus one sample per scenario and run.
 
 ## Startup measurements
 
@@ -92,6 +92,45 @@ Chromium uses the normal 4× CPU profile and post-GC heap/DOM/listener snapshots
 The installed macOS Playwright WebKit 27.2 does **not** isolate OPFS between temporary persistent profiles: a blank-page diagnostic wrote an owned marker in one profile and read it in another after the first profile directory was removed. Local storage and IndexedDB were empty in both, while the app's existing OPFS database remained shared. Its private contexts disable OPFS and select the app's in-memory fallback. Earlier WebKit reports are retained as diagnostic artifacts, but do not establish an isolated fixture or valid performance/retention evidence. The WebKit mode has been removed; this runner now supports Chromium only and rejects `--engine`. Reintroduce another engine only after its storage isolation is verified. Do not delete shared OPFS data to make a run pass. Desktop-hosted WebKit would still not represent physical iPhone hardware or its software keyboard.
 
 `bun run perf:search-index` isolates search-index write amplification in native Bun SQLite using PowerSync-shaped JSON backing rows and the generated FTS triggers. It compares searchable-content edits with metadata-only updates, validates result parity, and reports rebuild cost. This is a database diagnostic, not browser latency or a substitute for the browser workload.
+
+## Sync at scale
+
+```sh
+SYNC_SCALE_PROFILE=agent-heavy bun run perf:sync-scale
+SYNC_SCALE_PROFILE=heavy SYNC_SCALE_CHATS=2000 bun run perf:sync-scale
+```
+
+`perf:sync-scale` boots the same PowerSync and Postgres harness as the E2EE suite (`scripts/run-e2ee-powersync.sh`, config `playwright.sync-scale.config.ts`), seeds an account server-side with encrypted rows, and times two devices through an unthrottled metering proxy: a **new** device that recovers into the account and catches up from nothing, and a **returning** device (same persistent browser profile) that catches up on the roughly 1 % appended since. It writes `qa-out-performance/sync-scale-<profile>-<chats>.json`.
+
+This run covers scale and superseded-write amplification (`SYNC_SCALE_HISTORY`). It does not check sync-rule priority order or the save cadence. The pull request checks cover those: the sync-rule policy test, the write budget on a long agent turn, and the two-device catch-up e2e.
+
+| Profile       | Account                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `agent-heavy` | 50 chats of 1-2k messages each, 5 % of them tool messages of up to 200 KB (default 50 chats) |
+| `heavy`       | 20k chats of 12-300 messages each, 0.2-4 KB per message (default 20k chats, 1.5-2M messages) |
+
+Four environment options: `SYNC_SCALE_PROFILE` (`heavy` or `agent-heavy`, default `agent-heavy`), `SYNC_SCALE_CHATS` (overrides the profile's chat count), `SYNC_SCALE_HISTORY` (N saves per assistant message, default 1; a larger N replays an agent turn's partial saves, so write amplification shows up in `bytesReceived` and the ratio below) and `SYNC_SCALE_TIMEOUT_MINUTES` (the longest any one wait may take, default 120; the test itself stops five minutes later).
+
+| Metric                  | Meaning                                                                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `msToPriority1`         | First project and chat visible in the sidebar (new device: the priority-1 checkpoint leaving the proxy, as the setup tab shows no chat sidebar) |
+| `msToFullSync`          | The app's `Full sync complete` line, from the same anchor as `msToPriority1`                                                                    |
+| `bytesReceived`         | Bytes through the proxy                                                                                                                         |
+| `opsReceived`           | The user's operations in `bucket_data` (above the pre-append maximum for the returning scenario)                                                |
+| `opfsBytes`             | `navigator.storage.estimate().usage`                                                                                                            |
+| `peakHeapBytes`         | Highest page `JSHeapUsedSize`, sampled every second (the SharedWorker is not included)                                                          |
+| `msToFirstChatRender`   | Opening the newest chat until its last message is visible                                                                                       |
+| `bucketToRetainedRatio` | Server-side `bucket_data` bytes against the retained rows' bytes (1.0 means nothing is superseded)                                              |
+
+`perf:compare --budget` checks a report against the committed ceilings:
+
+```sh
+bun run perf:compare -- --budget scripts/performance/sync-scale-baseline.json qa-out-performance/sync-scale-heavy-2000.json
+```
+
+`scripts/performance/sync-scale-baseline.json` maps `<profile>@<chats>` to `{ <scenario>: { <metric>: ceiling } }`. A value over its ceiling, or a scenario or metric the baseline names but the report lacks, exits 1. A value of zero or less means the run measured nothing and also exits 1, as does a `profile@chats` the baseline does not have. A local run at another size, such as the full 20k-chat `heavy`, runs without `--budget` and is read from the report. Ceilings are absolute, set from a measured run with headroom: about 3x for times, 2x for heap (1.5x on `agent-heavy`, whose heap is dominated by the seeded tool output), 1.25x for OPFS and 1.1x for bytes, operations and the ratio. To raise one deliberately, edit the number in the same change as the cause and say why in the PR; to rebaseline, take the medians of a `nightly-sync-scale.yml` run on the runner and apply the same factors.
+
+CI runs it in `nightly-sync-scale.yml`: `agent-heavy` plus `heavy` at 2000 chats on `ubuntu-latest`. The full 20k-chat account runs only locally or through manual dispatch on a runner with enough disk. Every run needs its report; only the scheduled nightly checks the ceilings. Numbers from different hardware are not comparable; the ceilings are for the runner.
 
 ## What the report means
 

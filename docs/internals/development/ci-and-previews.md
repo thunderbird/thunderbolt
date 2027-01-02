@@ -20,16 +20,17 @@ The version bump a release pushes to `main` (`chore: bump version to …`) chang
 
 Also part of the same machinery:
 
-| Workflow                      | Trigger                                                           |
-| ----------------------------- | ----------------------------------------------------------------- |
-| `preview-cleanup.yml`         | Hourly cron                                                       |
-| `previews-shared-deploy.yml`  | Manual, plus Mondays 07:00 UTC                                    |
-| `nightly-images.yml`          | 05:00 UTC                                                         |
-| `ghcr-cleanup.yml`            | Daily 06:30 UTC (+ manual dry run)                                |
-| `nightly-keycloak.yml`        | 05:30 UTC, plus PRs touching `e2e/keycloak/`; gates nothing       |
-| `images-publish.yml`          | Push to `main` under a path filter, or called by `preview-deploy` |
-| `image-scan.yml`              | After `images-publish` or `nightly-images` succeeds, plus manual  |
-| `evals.yml`, `test-build.yml` | Manual only                                                       |
+| Workflow                      | Trigger                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `preview-cleanup.yml`         | Hourly cron                                                                              |
+| `previews-shared-deploy.yml`  | Manual, plus Mondays 07:00 UTC                                                           |
+| `nightly-images.yml`          | 05:00 UTC                                                                                |
+| `ghcr-cleanup.yml`            | Daily 06:30 UTC (+ manual dry run)                                                       |
+| `nightly-keycloak.yml`        | 05:30 UTC, plus PRs touching `e2e/keycloak/`; gates nothing                              |
+| `nightly-sync-scale.yml`      | 06:00 UTC, plus PRs touching its harness; limits checked on schedule only; gates nothing |
+| `images-publish.yml`          | Push to `main` under a path filter, or called by `preview-deploy`                        |
+| `image-scan.yml`              | After `images-publish` or `nightly-images` succeeds, plus manual                         |
+| `evals.yml`, `test-build.yml` | Manual only                                                                              |
 
 `codeql.yml` is CodeQL's advanced setup, so the repository's CodeQL setting must stay on Advanced
 (default setup and this workflow cannot both upload). It scans JavaScript/TypeScript on every PR and

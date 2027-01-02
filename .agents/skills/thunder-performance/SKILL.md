@@ -21,3 +21,5 @@ For large accounts or long-session retention, use `bun run perf:large-session --
 Report measured changes, test evidence and remaining bottlenecks. Link the local raw reports and Chrome traces. Separate Playwright action time from browser Event Timing; rAF gaps are main-thread scheduling evidence, not GPU frame-rate measurements. Heap snapshots and one positive retention delta do not prove a leak. CPU throttling and a mobile viewport are a repeatable proxy, not a physical low-end phone; desktop-hosted WebKit does not reproduce a phone's GPU or software keyboard.
 
 The harness changes only disposable local test accounts. Never point it at a user's live account or add benchmark hooks to the production app. Keep reports/builds gitignored; retain a concise findings document when useful. Publishing, committing and pushing still follow the user's request and `/thunder-push` convention.
+
+For sync or large-account work, use `bun run perf:sync-scale` (new and returning device catch-up, checked with `perf:compare --budget`); see the "Sync at scale" section of `docs/internals/development/performance.md`.

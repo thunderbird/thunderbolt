@@ -1001,6 +1001,8 @@ export const overrideEncryptionMetadata = async (
 /** A pre-seal account the test minted, and the seal a trusted device would add to it. */
 export type LegacyRecoveryAccount = {
   phrase: string
+  /** The account's first data key (key id "0"), for specs that seed encrypted rows. */
+  dek0: CryptoKey
   /** Store a valid seal for this lineage, as a trusted device's phrase update would. */
   seal: () => Promise<void>
 }
@@ -1042,6 +1044,7 @@ export const seedLegacyRecoveryAccount = async (userId: string): Promise<LegacyR
   })
   return {
     phrase: encodeRecoverySeed(seed),
+    dek0,
     seal: async () =>
       setRecoveryContinuity(userId, await sealRecoveryContinuity(dek0, recoveryKeys.continuityKey, userId)),
   }

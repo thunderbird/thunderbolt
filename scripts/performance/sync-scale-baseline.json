@@ -1,0 +1,46 @@
+{
+  "agent-heavy@50": {
+    "new": {
+      "msToPriority1": 112638,
+      "msToFullSync": 107373,
+      "bytesReceived": 868193092,
+      "opsReceived": 84636,
+      "opfsBytes": 2014596270,
+      "peakHeapBytes": 2412925638,
+      "msToFirstChatRender": 18981,
+      "bucketToRetainedRatio": 1.1
+    },
+    "returning": {
+      "msToPriority1": 5469,
+      "msToFullSync": 12900,
+      "bytesReceived": 3856669,
+      "opsReceived": 950,
+      "opfsBytes": 2222996860,
+      "peakHeapBytes": 2512534146,
+      "msToFirstChatRender": 23226,
+      "bucketToRetainedRatio": 1.1
+    }
+  },
+  "heavy@2000": {
+    "new": {
+      "msToPriority1": 165984,
+      "msToFullSync": 159468,
+      "bytesReceived": 985569825,
+      "opsReceived": 209704,
+      "opfsBytes": 2685684910,
+      "peakHeapBytes": 149852784,
+      "msToFirstChatRender": 4161,
+      "bucketToRetainedRatio": 1.1
+    },
+    "returning": {
+      "msToPriority1": 7026,
+      "msToFullSync": 17766,
+      "bytesReceived": 8677116,
+      "opsReceived": 2159,
+      "opfsBytes": 2686991682,
+      "peakHeapBytes": 106319272,
+      "msToFirstChatRender": 10188,
+      "bucketToRetainedRatio": 1.1
+    }
+  }
+}

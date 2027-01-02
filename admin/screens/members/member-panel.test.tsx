@@ -2,11 +2,13 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
+import { DetailPanelSurface } from '@/components/detail-panel'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { AdminConnection, AdminMember, UsageMemberRow } from '@shared/admin-api'
 import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
 import { localSource, makeMember, makeScimMember, okta } from './member-fixtures'
@@ -71,7 +73,7 @@ const backend = (
     if (path === 'admin/connections') {
       return { body: { items: connections } }
     }
-    if (path === 'admin/usage-limits') {
+    if (path === 'admin/usage-limits' || path === 'admin/usage-resets') {
       return { status: 204 }
     }
     if (path === 'admin/usage-members') {
@@ -107,7 +109,21 @@ const renderPanel = (
 ) => {
   const handlers = { edit: mock(), patch: mock(), onBlock: mock(), onUnblock: mock(), onSaved: mock() }
   // The page's actions, wired to mocks: the panel's ⋯ menu offers exactly these.
-  const page = { edit: handlers.edit, patch: handlers.patch } as unknown as ResourcePageState
+  const page: ResourcePageState = {
+    edit: handlers.edit,
+    patch: handlers.patch,
+    selectedId: userId,
+    isEditing,
+    dirty: false,
+    pendingSelection: null,
+    removeId: null,
+    isCreating: false,
+    leaveBlocker: { state: 'unblocked', location: undefined, proceed: undefined, reset: undefined },
+    select: mock(),
+    requestSelect: mock(),
+    close: mock(),
+    cancelEdit: mock(),
+  }
   render(
     <MemberPanel
       userId={userId}
@@ -196,6 +212,57 @@ describe('MemberPanel', () => {
       expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
       await chooseMenuItem('Edit')
       expect(edit).toHaveBeenCalledWith('user-1')
+    })
+
+    it('resets only the selected member window and keeps prior spend visible', async () => {
+      const harness = createAdminTestHarness(
+        backend(makeMember(), undefined, undefined, { ...usageRow, monthQuotaNanoUsd: '0' }),
+      )
+      renderPanel(harness)
+      await flush()
+      expect(screen.getByText('$160.00')).toBeInTheDocument()
+      expect(screen.getByText('Counted toward monthly limit')).toBeInTheDocument()
+      expect(screen.getByText('$0.00 of $200')).toBeInTheDocument()
+      expect(screen.queryByText('80%')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Reset quota' }))
+      const dialog = within(screen.getByRole('alertdialog', { name: 'Reset quota for Ada Lovelace?' }))
+      expect(dialog.getByRole('button', { name: 'Reset quota' })).toBeDisabled()
+      fireEvent.click(dialog.getByRole('radio', { name: 'This month' }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Reset quota' }))
+      await flush()
+      expect(harness.requests.filter((r) => r.path === 'admin/usage-resets').map((r) => r.body)).toEqual([
+        { target: { kind: 'member', userId: 'user-1' }, window: 'month' },
+      ])
+      expect(screen.getByText('Quota reset for Ada Lovelace.')).toBeInTheDocument()
+    })
+    it('keeps keyboard focus in the reset sheet on a phone', async () => {
+      forceMobileViewport()
+      try {
+        const harness = createAdminTestHarness(backend(makeMember()))
+        // The page shows the panel on this surface, which at phone width is a modal dialog with a focus trap.
+        renderPanel({
+          ...harness,
+          wrapper: ({ children }) => (
+            <harness.wrapper>
+              <DetailPanelSurface open onClose={() => {}}>
+                {children}
+              </DetailPanelSurface>
+            </harness.wrapper>
+          ),
+        })
+        await flush()
+        const panel = screen.getByRole('dialog')
+        fireEvent.click(screen.getByRole('button', { name: 'Reset quota' }))
+        await flush()
+        const sheet = screen.getByRole('alertdialog', { name: 'Reset quota for Ada Lovelace?' })
+        expect(panel).toContainElement(sheet)
+        const radio = within(sheet).getByRole('radio', { name: 'This month' })
+        // The panel's focus trap answers a focus outside itself by taking focus back.
+        act(() => radio.focus())
+        expect(radio).toHaveFocus()
+      } finally {
+        restoreViewport()
+      }
     })
 
     it('shows the usage against each limit that applies, and saves a monthly limit of their own', async () => {

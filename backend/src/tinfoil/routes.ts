@@ -99,14 +99,9 @@ const formatServerTiming = (
     .filter((metric): metric is string => metric !== null)
     .join(', ')
 
-/** Check whether an error's cause chain contains the target value. */
-const errorCauseIncludes = (error: unknown, target: unknown): boolean =>
-  error instanceof Error && (error.cause === target || errorCauseIncludes(error.cause, target))
-
-/** Identify fetch rejection caused by the downstream client closing its request. */
-const isClientAbortError = (error: unknown, requestSignal: AbortSignal): boolean =>
-  requestSignal.aborted ||
-  (error instanceof Error && error.name === 'AbortError' && errorCauseIncludes(error, requestSignal))
+/** Check whether an abort came from this request, including a wrapped fetch failure. */
+const errorCauseIncludes = (error: Error, signal: AbortSignal): boolean =>
+  error.cause === signal || (error.cause instanceof Error && errorCauseIncludes(error.cause, signal))
 
 /** Decode percent escapes only for managed-policy path comparison. */
 const decodePolicyPathname = (pathname: string): string => {
@@ -419,7 +414,6 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       // The body is sealed for the enclave, so only the model's context window bounds the request's tokens.
       const admission = await admitManagedRequest({
         database,
-        settings,
         identity,
         user,
         usageLimits: { auth, database },
@@ -553,7 +547,9 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       // No response, so no report: the enclave may have run the request, and its hold stays charged.
       await metered?.usage.onEnd()
       const completedAt = nowFn()
-      const isClientAbort = isClientAbortError(error, request.signal)
+      const isClientAbort =
+        request.signal.aborted ||
+        (error instanceof Error && error.name === 'AbortError' && errorCauseIncludes(error, request.signal))
       const status = isClientAbort ? 499 : error === upstreamHeadersTimeoutError ? 504 : 500
       recordLatency({
         status,

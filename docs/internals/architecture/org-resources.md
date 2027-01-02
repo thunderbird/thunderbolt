@@ -10,19 +10,22 @@ signed-in read, checked again by the server on every use.** None of it syncs thr
 
 ## Tables
 
-All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), keyed by `org_id`.
+These tables live in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts). Each row belongs to an organization through `org_id` or, for `org_member_quota`, through its membership.
 
-| Table                     | Holds                                                                                                                                      | Delete |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. The value is sealed                                                            | Hard   |
-| `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`                               | Soft   |
-| `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                                            | Soft   |
-| `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`)              | Soft   |
-| `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                                | Soft   |
-| `org_agent`               | An admin's ACP agent (a URL) or pipeline (a connection), with its category and capabilities                                                | Soft   |
-| `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                                   | Hard   |
-| `org_policy`              | One policy override as text. A missing row reads as the default                                                                            | Never  |
-| `org_usage_limit`         | A monthly limit in cents on a member (`membership_id`), a local group, or a SCIM group by its stable id. See [Usage limits](#usage-limits) | Hard   |
+| Table                     | Holds                                                                                                                                      | Delete   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. The value is sealed                                                            | Hard     |
+| `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`                               | Soft     |
+| `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                                            | Soft     |
+| `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`)              | Soft     |
+| `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                                | Soft     |
+| `org_agent`               | An admin's ACP agent (a URL) or pipeline (a connection), with its category and capabilities                                                | Soft     |
+| `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                                   | Hard     |
+| `org_policy`              | One policy override as text. A missing row reads as the default                                                                            | Never    |
+| `org_usage_limit`         | A monthly limit in cents on a member (`membership_id`), a local group, or a SCIM group by its stable id. See [Usage limits](#usage-limits) | Hard     |
+| `org_usage_quota`         | Four optional rolling limits and three reset times per organization                                                                        | Retained |
+| `org_member_quota`        | Three reset times per membership, created at the first member reset                                                                        | Hard     |
+| `org_usage_request`       | One open request per membership and past decisions                                                                                         | Hard     |
 
 - **Not synced.** None of these is in `powersyncTableNames`, so the upload endpoint refuses them and
   no sync rule reads them.
@@ -83,9 +86,11 @@ Nothing in the module logs, and no error carries a key or its URL.
 Every route is in `backend/src/org/*-routes.ts`, under `/v1/admin` on the admin server
 (`createOrgAdminRoutes` in `backend/src/org/routes.ts`), behind an admin pass or an admin API key: `org-connections` (with `/test`), `org-mcp-servers` (with `/test`), `org-models` (with
 `/catalog`, `/prices` and `/test`), `org-skills`, `org-agents` (with `/:agentId/probe`,
-`/grants` and `/member-access/:userId`) and `policies`. The usage routes sit beside them on the same server, in `backend/src/inference/admin-usage.ts` (`usage-events`, `usage-totals`, `usage-report`, `usage-members`) and `admin-usage-limits.ts` (`GET` and `PUT usage-limits`). `/open-access` is kept only for released admin builds and
-always answers an empty list; it can go once no released build calls it. Each write is audited;
-the actions are `auditActions` in [`shared/admin-api.ts`](../../../shared/admin-api.ts) and their labels are in [`admin/api/audit-action-labels.ts`](../../../admin/api/audit-action-labels.ts).
+`/grants` and `/member-access/:userId`) and `policies`. `/open-access` always returns an empty list for older admin builds.
+
+The usage routes run on the same server. `backend/src/inference/admin-usage.ts` serves `usage-events`, `usage-totals`, `usage-report` and `usage-members`. The [usage limits](#usage-limits) routes handle monthly limits (`admin-usage-limits.ts`), rolling limits and resets (`admin-usage-quotas.ts`), and requests (`admin-usage-requests.ts`).
+
+Each write is audited. See `auditActions` in [`shared/admin-api.ts`](../../../shared/admin-api.ts) and the labels in [`admin/api/audit-action-labels.ts`](../../../admin/api/audit-action-labels.ts).
 
 ## Distribution
 
@@ -147,10 +152,33 @@ use, whatever the device holds.
 An admin can cap what a member spends in a UTC calendar month, in USD. `org_usage_limit` holds one row per target: a member, a local group, or a SCIM group (`identity_connection_id` and `scim_group_id`, as grants store it). The limit is `monthly_limit_cents`, 1 to `usageLimitMaxCents` ($1,000,000). There is no org-wide default.
 
 - **Which limit applies.** The member's own, else the highest among their groups, else none (`effectiveMonthlyLimitCents` in [`shared/usage-limits.ts`](../../../shared/usage-limits.ts)). Groups come from `loadMemberGroups`, so local and SCIM groups count alike, and a member without access has none. `loadMemberUsageLimit` and `memberMonthlyLimitCents` are in [`usage-ledger.ts`](../../../backend/src/inference/usage-ledger.ts). An org with no limit at all answers from one indexed query.
-- **What counts.** Every `inference_usage` row of the member since `date_trunc('month', now() at time zone 'utc')`, on the database clock: managed models and org agents alike. Enforcement counts unsettled holds, and so do the month figures on the admin Members and Usage screens and in a member's own shares; the usage report counts settled rows only.
+- **What counts.** Managed models and organization agents count toward the UTC month. Only managed models count toward the rolling windows. Each window starts at its natural boundary and excludes charges at or before the latest applicable reset. Meters include holds. Reports include settled charges only and ignore resets.
 - **Where it refuses.** At or above the limit, a new turn is refused and a turn already running finishes. Managed models: admission answers `429 { error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: 'month' } }` ([managed-inference.md](managed-inference.md#the-monthly-usage-limit)). Org agents: each `session/prompt` is checked before it reaches the agent, and a refused one is answered on the socket with a JSON-RPC error, code `usageLimitRpcCode` (-32029), `data` equal to `usageLimitRefusal`. A lookup that throws answers that prompt with -32603 and leaves the socket open ([acp-agents.md](acp-agents.md#the-org-agent-route)). Pipelines are never refused, because they have no price.
-- **Admin API.** `GET /v1/admin/usage-limits` pages the limits, newest change first (`cursor`, `limit`), of one `kind` (`member` or `group`) when asked, and only the `userIds` members' when given (at most `adminPageMaxSize`): the Members page asks for the own limits of the members it has loaded, a page at a time, plus every group limit, so it never reads the whole org's member limits. `PUT` sets one (`monthlyLimitCents`) or removes it (`null`), by `{ kind: 'member', userId }` or `{ kind: 'group', groupId }` with the id the groups API uses. An unknown member or group is a 404, a change writes one `usage_limit.updated` event, and a change to nothing writes none. `PUT /v1/admin/usage-limits/members` gives 1 to `usageLimitBulkMaxMembers` (100) members the same limit, or removes each one's own with `null`, in one transaction: one id that is not a member is a 404 that writes nothing, and each member whose limit changes gets its own event. `GET /v1/admin/usage-members` pages the members with usage in the window, highest cost first, then by user id: the cursor carries the last cost and id, the first page's clock (so every page reads the same window), and how many members the earlier pages delivered. A hold settles after its `created_at`, so between pages a member not yet shown can climb above the cursor. Each later page counts, in the same query, the members ranked at or before the cursor, and answers 400 `INVALID_CURSOR` when that count differs from what the earlier pages delivered, rather than leave someone out. The limit and spend reads run for that page alone (the overview asks for `limit=5`; with `userId` it returns that member alone, usage or not). It gives each member's month to date, both their monthly limits, and their 5-hour and 7-day managed spend beside the registered rolling limits, all three spends holds included, from `readInferenceSpend`, as enforcement counts them, each window null when no limit applies. Both windows are also null while the member's 7-day managed spend is zero (`hasRollingSpend`), so a member who uses only org agents gets no rolling meters: the windows leave agents out.
-- **Members.** `GET /v1/org/usage` answers no amounts: the share the caller has used of each limit that applies (`fiveHour`, `sevenDay`, `month`, each `usageLimitRatio` or null without a limit, and both rolling windows null while the 7-day managed spend is zero, as above) and `resetsAt`. The shares come from `readInferenceSpend`, holds included, so a share at 1 matches a refusal. It answers `{ usage: null }` unless `member_usage_visible` is on and the caller is a member with access.
+- **List limits.** `GET /v1/admin/usage-limits` returns the most recently changed limits first. Use `cursor` and `limit` to page through them. Filter by `kind` (`member` or `group`) or pass up to `adminPageMaxSize` member IDs in `userIds`. The Members page loads all group limits and fetches member limits only for the members on each page.
+- **Edit limits.** `PUT /v1/admin/usage-limits` accepts a target of `{ kind: 'member', userId }` or `{ kind: 'group', groupId }`. Use the group ID from the groups API. Set `monthlyLimitCents` to an amount or use `null` to remove the limit. An unknown target returns 404. Only a change writes a `usage_limit.updated` event.
+- **Bulk edits.** `PUT /v1/admin/usage-limits/members` sets or removes the same limit for 1 to `usageLimitBulkMaxMembers` (100) members in one transaction. An unknown member returns 404 and cancels the entire edit. Each changed limit gets its own event.
+- **Member usage.** `GET /v1/admin/usage-members` lists members with usage in the period by descending cost, then user ID. The overview asks for `limit=5`. With `userId`, the route returns that member even if they have no usage. It reads limits and spend only for the current page.
+- **Pagination.** The cursor stores the last cost and ID, the first page's time and the number of members already returned. All pages use the same time range. A hold can settle between pages and move a member ahead of the cursor. Each page counts the members at or ahead of the cursor in the same query. If that count has changed, the route returns 400 `INVALID_CURSOR` so the caller can start over.
+- **Meters.** `monthToDateNanoUsd` always covers the full UTC month. When the counted amount differs, the monthly meter uses `monthQuotaNanoUsd`, including zero. Each disabled rolling window is null. Both are null without positive managed spend in the last seven days before applying resets. This keeps a newly reset meter visible at zero.
+- **Members.** `GET /v1/org/usage` returns only the caller's shares and monthly reset date. It returns `{ usage: null }` unless the caller has member access and `member_usage_visible` is on.
+
+### Rolling limits and resets
+
+The public API [initializes rolling limits once](managed-inference.md#the-two-rolling-windows). An admin pass or admin API key can read and edit `/v1/admin/usage-quotas` with GET and PATCH. A null amount turns off one limit. Edits preserve reset times.
+
+`POST /v1/admin/usage-resets` requires an admin pass. Choose a member or the organization and specify `5h`, `7d`, `month` or `all`. Only the selected times advance. Organization resets update one row and exclude anonymous users.
+
+### Requests
+
+Signed-in members can use `/v1/org/usage-request` even when meters are hidden. The route requires an interactive session. Anonymous users, API keys and CLI sessions cannot use it. GET returns only a status. POST takes no body and returns 204 on success. Neither response contains amounts.
+
+The server checks the month, then the last 5 hours, then the last 7 days. It saves a request for the first limit reached. A unique index allows only one pending request per membership. After the insert commits, the server tries to email each current admin separately. Duplicate submissions send no further emails. The request stays open if email is disabled or delivery fails.
+
+An admin pass or key can list open requests at `GET /v1/admin/usage-requests`. Only a pass can resolve one at `POST /v1/admin/usage-requests/:requestId/resolve`. Each decision commits with its audit events.
+
+- Approving a rolling request resets only the requested window for that member. The amount stays the same.
+- A monthly raise sets a member override above both the current limit and counted spend. The member must still be at or above the limit.
+- Dismissal leaves usage and limits unchanged. A separate quota reset leaves pending requests open.
 
 ## Trace redaction
 

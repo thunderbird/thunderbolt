@@ -8,7 +8,8 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import type { MemberUsage, MemberUsageResponse } from '@shared/usage-limits'
 import { useQuery } from '@tanstack/react-query'
 
-const refetchIntervalMs = 5 * 60 * 1000
+/** How often an open app refreshes the member's usage and a pending request. */
+export const refetchIntervalMs = 5 * 60 * 1000
 
 /** Prefix of every member's usage query, for refreshing it without knowing the backend or user. */
 export const memberUsageQueryKey = ['org', 'usage'] as const

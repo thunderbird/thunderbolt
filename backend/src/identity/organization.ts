@@ -20,7 +20,7 @@ import { envSsoProviderId } from './sso-connections'
  * membership records how the user most likely got in: an SSO account, an approved waitlist row, or
  * neither (accounts that predate the waitlist).
  */
-export const ensureImplicitOrganization = async (database: typeof DbType) =>
+export const ensureImplicitOrganization = async (database: Pick<typeof DbType, 'transaction'>) =>
   database.transaction(async (tx) => {
     const created = await tx
       .insert(organization)
@@ -64,16 +64,14 @@ export const ensureImplicitOrganization = async (database: typeof DbType) =>
       returning id
     `),
     )
-    if (sources.length === 0) {
-      return
+    if (sources.length > 0) {
+      await insertAuditEvent(tx, {
+        action: 'member.admitted',
+        outcome: 'success',
+        actor: { type: 'system' },
+        target: { type: 'organization', id: implicitOrganizationId },
+        metadata: { backfilled: sources.length },
+      })
     }
-
-    const backfilled = sources.length
-    await insertAuditEvent(tx, {
-      action: 'member.admitted',
-      outcome: 'success',
-      actor: { type: 'system' },
-      target: { type: 'organization', id: implicitOrganizationId },
-      metadata: { backfilled },
-    })
+    return { organizationCreated: created.length > 0 }
   })

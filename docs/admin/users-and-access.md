@@ -99,20 +99,18 @@ organization, so neither your provider nor a block applies to them. The app hide
 under SSO, but the API setting doesn't depend on `AUTH_MODE`: leave `AUTH_ALLOW_ANONYMOUS` off on an
 SSO deployment.
 
-| Capability                          | Anonymous visitor                   |
-| ----------------------------------- | ----------------------------------- |
-| Chat, with data kept on that device | Yes                                 |
-| Sync to their other devices         | No, there is no account to sync to  |
-| Approving a command-line sign-in    | No, they are asked to sign in first |
-| Spend on the models you provide     | A much smaller allowance            |
+| Capability                          | Anonymous visitor                       |
+| ----------------------------------- | --------------------------------------- |
+| Chat, with data kept on that device | Yes                                     |
+| Sync to their other devices         | No, there is no account to sync to      |
+| Approving a command-line sign-in    | No, they are asked to sign in first     |
+| Spend on the models you provide     | Subject to any anonymous limits you set |
 
-The allowance is tighter because an anonymous session costs an attacker nothing to create. By
-default it is 10 cents per rolling 5 hours and 60 cents per rolling 7 days, against 1500 and 7500
-cents for a signed-in account.
-
-All four are set by the `INFERENCE_QUOTA_*` settings in [Models](../self-hosting/models.md), and
-they only apply to models your deployment provides. A user running against their own provider key
-spends their own money and is not metered here.
+Before admitting visitors, open **Admin → Usage → Settings** and set anonymous [spending limits](../self-hosting/models.md#spend-limits).
+The last 5 hours and the last 7 days each have their own switch and amount per account.
+New installations start with both off.
+Sign-in limits alone do not cap spending.
+People who use their own provider keys pay for that usage themselves.
 
 If an anonymous visitor signs in later, the work already on their device carries into the new account
 and the anonymous record is removed. If that account already has local data on the device, the app

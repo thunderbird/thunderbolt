@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/auth'
-import { getSettings } from '@/config/settings'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { inferenceUsage, orgAgent, orgMembership, user } from '@/db/schema'
 import type { AuthAdapter } from '@/identity/access'
@@ -31,13 +30,7 @@ import {
 import { isTimestampBound, usageUserIdMaxLength } from '@shared/timestamp-bounds'
 import { and, desc, eq, not, type SQLWrapper, sql } from 'drizzle-orm'
 import { t } from 'elysia'
-import {
-  agentUsageProvider,
-  getInferenceQuotaLimits,
-  hasRollingSpend,
-  loadMemberUsageLimit,
-  readInferenceSpend,
-} from './usage-ledger'
+import { agentUsageProvider, loadMemberUsageLimit, readInferenceSpend } from './usage-ledger'
 
 // The bounds stay text, which `timestampBound` checks: a `Date` would drop their microseconds. A NUL in `userId`
 // is refused here, since Postgres text cannot hold one.
@@ -311,6 +304,7 @@ export type UsageMemberRowView = {
   outputTokens: number
   costNanoUsd: string
   monthToDateNanoUsd: string
+  monthQuotaNanoUsd?: string
   limit: MemberUsageLimit
   fiveHour: RollingUsage | null
   sevenDay: RollingUsage | null
@@ -407,27 +401,30 @@ export const listUsageMembers = async (
     return { members: [], nextCursor: null }
   }
 
-  // Members are signed in, so the registered rolling limits apply.
-  const rolling = getInferenceQuotaLimits(getSettings(), false)
   const members = await Promise.all(
     rows.map(async ({ membershipId, ...row }) => {
       const [memberGroups, spend] = await Promise.all([
         loadMemberGroups({ adapter, database }, row.member.id),
-        readInferenceSpend(database, row.member.id),
+        readInferenceSpend(database, row.member.id, false),
       ])
       // A member without access has no groups that count; their own limit still shows.
       const groups = memberGroups ?? { userId: row.member.id, membershipId, localGroupIds: [], scimGroups: [] }
-      const showRolling = hasRollingSpend(spend)
+      const { hasRollingSpend, limits } = spend
       return {
         ...row,
-        monthToDateNanoUsd: spend.monthSpentNanoUsd.toString(),
+        monthToDateNanoUsd: spend.monthToDateNanoUsd.toString(),
+        ...(spend.monthSpentNanoUsd !== spend.monthToDateNanoUsd && {
+          monthQuotaNanoUsd: spend.monthSpentNanoUsd.toString(),
+        }),
         limit: await loadMemberUsageLimit(database, groups),
-        fiveHour: showRolling
-          ? { spentNanoUsd: spend.fiveHourSpentNanoUsd.toString(), limitCents: rolling.fiveHourCents }
-          : null,
-        sevenDay: showRolling
-          ? { spentNanoUsd: spend.sevenDaySpentNanoUsd.toString(), limitCents: rolling.sevenDayCents }
-          : null,
+        fiveHour:
+          hasRollingSpend && limits.fiveHourCents !== null
+            ? { spentNanoUsd: spend.fiveHourSpentNanoUsd.toString(), limitCents: limits.fiveHourCents }
+            : null,
+        sevenDay:
+          hasRollingSpend && limits.sevenDayCents !== null
+            ? { spentNanoUsd: spend.sevenDaySpentNanoUsd.toString(), limitCents: limits.sevenDayCents }
+            : null,
       }
     }),
   )

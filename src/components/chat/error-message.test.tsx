@@ -4,8 +4,14 @@
 
 import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors'
 import { maxRetries } from '@/chats/chat-instance'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { createMockAuthClient } from '@/test-utils/auth-client'
+import { createMockHttpClient } from '@/test-utils/http-client'
+import { createTestProvider } from '@/test-utils/test-provider'
+import { getClock } from '@/testing-library'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
+import type { ReactElement } from 'react'
 import { getFormatters } from '@/i18n/format'
 import { usageLimitErrorMessage } from '@/lib/error-utils'
 import { nextMonthStartDayUtc } from '@shared/usage-limits'
@@ -87,9 +93,22 @@ describe('ErrorMessage', () => {
   })
 
   describe('rate limit errors', () => {
-    it('keeps the generic rate-limit copy for an unrelated JSON 429', () => {
+    beforeAll(setupTestDatabase)
+    afterAll(teardownTestDatabase)
+
+    const renderForMember = (element: ReactElement) =>
+      render(element, {
+        wrapper: createTestProvider({
+          authClient: createMockAuthClient({ session: { user: { id: 'member', email: 'member@example.test' } } }),
+          httpClient: createMockHttpClient({ usage: null, status: 'available' }),
+        }),
+      })
+
+    it('keeps the generic rate-limit copy for an unrelated JSON 429', async () => {
       const error = new Error(JSON.stringify({ error: 'Rate limited', status: 429 }))
-      render(<ErrorMessage retryCount={0} retriesExhausted={false} error={error} />)
+      renderForMember(<ErrorMessage retryCount={0} retriesExhausted={false} error={error} />)
+      await act(async () => getClock().tickAsync(50))
+      expect(screen.queryByText('Ask for more')).toBeNull()
 
       expect(screen.getByText('Too many requests. Please try again in a moment.')).toBeTruthy()
       expect(screen.queryByText('AI usage limit reached')).toBeNull()
@@ -130,9 +149,11 @@ describe('ErrorMessage', () => {
     ]
 
     for (const { label, error, message } of quotaCases) {
-      it(`shows personalized copy without retry controls for a ${label}`, () => {
+      it(`shows personalized copy without retry controls for a ${label}`, async () => {
         const onRetry = mock(() => {})
-        render(<ErrorMessage retryCount={1} retriesExhausted={false} error={error} onRetry={onRetry} />)
+        renderForMember(<ErrorMessage retryCount={1} retriesExhausted={false} error={error} onRetry={onRetry} />)
+        await act(async () => getClock().tickAsync(50))
+        expect(screen.getByRole('button', { name: 'Ask for more' })).toBeTruthy()
 
         expect(screen.getByText('AI usage limit reached')).toBeTruthy()
         expect(screen.getByText(message)).toBeTruthy()
@@ -150,8 +171,12 @@ describe('ErrorMessage', () => {
       expect(screen.queryByText('AI usage limit reached')).toBeNull()
     })
 
-    it('shows the usage-limit title for the monthly limit too', () => {
-      render(<ErrorMessage retryCount={0} retriesExhausted={false} error={new Error(usageLimitErrorMessage)} />)
+    it('offers a request for the monthly limit even with hidden meters', async () => {
+      renderForMember(
+        <ErrorMessage retryCount={0} retriesExhausted={false} error={new Error(usageLimitErrorMessage)} />,
+      )
+      await act(async () => getClock().tickAsync(50))
+      expect(screen.getByRole('button', { name: 'Ask for more' })).toBeTruthy()
 
       expect(screen.getByText('AI usage limit reached')).toBeTruthy()
       expect(screen.queryByText('Too many requests. Please try again in a moment.')).toBeNull()
@@ -159,7 +184,7 @@ describe('ErrorMessage', () => {
 
     it('names the reset date for the monthly usage limit, without retry controls', () => {
       const onRetry = mock(() => {})
-      render(
+      renderForMember(
         <ErrorMessage
           retryCount={1}
           retriesExhausted={false}
@@ -182,7 +207,7 @@ describe('ErrorMessage', () => {
       const originalTimeZone = process.env.TZ
       process.env.TZ = 'America/Los_Angeles'
       try {
-        render(
+        renderForMember(
           <ErrorMessage
             retryCount={1}
             retriesExhausted={false}

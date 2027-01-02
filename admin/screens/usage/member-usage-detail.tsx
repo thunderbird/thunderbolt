@@ -15,7 +15,7 @@ import { useAdminApi } from '../../api/use-admin-api'
 import { parseUsagePeriod, usagePath } from '../../api/usage-url'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { StatusBadge } from '../../components/status-badge'
-import { MemberUsageMeters, UsageLimitControl, memberLimitCents } from '../usage-limits'
+import { MemberUsageMeters, ResetUsageQuota, UsageLimitControl, memberLimitCents } from '../usage-limits'
 import { DailyCostChart } from './daily-cost-chart'
 import { UsageEventList } from './usage-event-list'
 import { UsageQueryError } from './usage-query-error'
@@ -62,6 +62,7 @@ const MemberLimit = ({ row }: { row: UsageMemberRow }) => (
     }
   >
     <MemberUsageMeters row={row} />
+    <ResetUsageQuota key={row.member.id} target={row.member} />
     <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
       <LimitSource row={row} />
     </p>

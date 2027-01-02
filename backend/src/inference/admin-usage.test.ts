@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { getSettings } from '@/config/settings'
 import { resultRows } from '@/db/result-rows'
 import {
   inferencePrices,
@@ -12,10 +11,13 @@ import {
   organization,
   orgMembership,
   orgUsageLimit,
+  orgUsageQuota,
+  orgMemberQuota,
   user,
 } from '@/db/schema'
 import { addTestMembership } from '@/test-utils/identity'
 import { seedLocalGroup } from '@/test-utils/org-groups'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import { decodeCursor, encodeCursor } from '@/identity/admin/pagination'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createAdminTestApp, harnessUserId } from '@/test-utils/admin-app'
@@ -23,7 +25,7 @@ import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import type { UsageEventPage, UsageMemberPage, UsageReport, UsageTotals } from '@shared/admin-api'
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { eq, type SQL, sql } from 'drizzle-orm'
-import { agentUsageProvider, getInferenceQuotaLimits, recordAgentUsage, retainInferenceHold } from './usage-ledger'
+import { agentUsageProvider, recordAgentUsage, retainInferenceHold } from './usage-ledger'
 
 const dayMs = 24 * 60 * 60 * 1000
 const daysAgo = (days: number) => new Date(Date.now() - days * dayMs)
@@ -443,6 +445,7 @@ describe('admin usage API', () => {
           createdAt: new Date('2026-03-02T00:00:00Z'),
         })
 
+        await harness.db.update(orgUsageQuota).set({ monthFrom: new Date('2026-03-04T00:00:00Z') })
         const result = await report('?from=2026-03-01T00:00:00Z&to=2026-03-04T00:00:00Z')
 
         expect(result.totals).toEqual({ turns: 3, inputTokens: 300, outputTokens: 30, costNanoUsd: '4500' })
@@ -535,14 +538,50 @@ describe('admin usage API', () => {
 
       /** The rolling windows of a member who spent `spentNanoUsd` in both, against the registered limits. */
       const rollingOf = (spentNanoUsd: string) => {
-        const limits = getInferenceQuotaLimits(getSettings(), false)
         return {
-          fiveHour: { spentNanoUsd, limitCents: limits.fiveHourCents },
-          sevenDay: { spentNanoUsd, limitCents: limits.sevenDayCents },
+          fiveHour: { spentNanoUsd, limitCents: 1_500 },
+          sevenDay: { spentNanoUsd, limitCents: 7_500 },
         }
       }
 
+      it('refuses to show meters before the quota row is initialized', async () => {
+        const { member } = await addMember('Ana')
+        await harness.db.delete(orgUsageQuota).where(eq(orgUsageQuota.orgId, getCurrentOrganizationId()))
+        const response = await get(`usage-members?userId=${member.id}`)
+        expect(response.status).toBe(503)
+        expect(await response.json()).toMatchObject({ code: 'USAGE_QUOTA_UNAVAILABLE' })
+      })
+
+      it('keeps historical costs while resets and disabled limits change only the meters', async () => {
+        const { member, membershipId } = await addMember('Ana')
+        await addUsage({ userId: member.id, costNanoUsd: 10_000_000n })
+        const query = '?userId=' + member.id
+        const before = await totals(query)
+        const [original] = (await members(query)).members
+        expect(original).toMatchObject({ fiveHour: null, sevenDay: null, monthToDateNanoUsd: '10000000' })
+        expect(original).not.toHaveProperty('monthQuotaNanoUsd')
+        await setUsageQuotas(harness.db, { registeredFiveHourCents: 1, registeredSevenDayCents: 2 })
+        await harness.db.insert(orgMemberQuota).values({ membershipId, sevenDayFrom: sql`now()` })
+        await harness.db.update(orgUsageQuota).set({ monthFrom: sql`now()` })
+        expect((await members(query)).members).toMatchObject([
+          {
+            costNanoUsd: '10000000',
+            monthToDateNanoUsd: '10000000',
+            monthQuotaNanoUsd: '0',
+            fiveHour: { spentNanoUsd: '10000000', limitCents: 1 },
+            sevenDay: { spentNanoUsd: '0', limitCents: 2 },
+          },
+        ])
+        await setUsageQuotas(harness.db, { registeredFiveHourCents: null })
+        expect((await members(query)).members[0]).toMatchObject({
+          fiveHour: null,
+          sevenDay: { spentNanoUsd: '0', limitCents: 2 },
+        })
+        expect(await totals(query)).toEqual(before)
+      })
+
       it('lists members with usage in the window, highest cost first, with month to date and limits', async () => {
+        await setUsageQuotas(harness.db, { registeredFiveHourCents: 1_500, registeredSevenDayCents: 7_500 })
         const ana = await addMember('Ana')
         const bruno = await addMember('Bruno')
         await addMember('Carla')

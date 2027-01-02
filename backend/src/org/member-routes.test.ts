@@ -11,12 +11,12 @@ import {
   orgPolicy,
   orgSkill,
   orgUsageLimit,
+  orgUsageQuota,
   session as sessionTable,
   user,
 } from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
-import { getSettings } from '@/config/settings'
-import { getInferenceQuotaLimits } from '@/inference/usage-ledger'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
@@ -26,7 +26,7 @@ import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberOrgSkill } from '@shared/org-skills'
 import { type MemberUsageResponse, nextMonthStartUtc, usageLimitRatio } from '@shared/usage-limits'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { createOrgMcpServer } from './mcp-servers'
 import * as accessModule from './access'
 import * as skillsModule from './skills'
@@ -224,6 +224,12 @@ describe('GET /v1/org/resources', () => {
   })
 
   describe('GET /v1/org/usage', () => {
+    const rolling = { registeredFiveHourCents: 750, registeredSevenDayCents: 3_000 }
+
+    beforeEach(async () => {
+      await setUsageQuotas(harness.db, rolling)
+    })
+
     const usageOf = async (headers: Record<string, string> = authHeaders(harness.bearerToken)) => {
       const response = await harness.app.handle(new Request('http://localhost/v1/org/usage', { headers }))
       expect(response.status).toBe(200)
@@ -273,7 +279,6 @@ describe('GET /v1/org/resources', () => {
         membershipId: membership.id,
         monthlyLimitCents: 20_000,
       })
-      const rolling = getInferenceQuotaLimits(getSettings(), false)
       await harness.db
         .insert(orgAgent)
         .values({ id: 'agent-1', orgId: getCurrentOrganizationId(), name: 'Researcher', url: 'wss://agent.test' })
@@ -284,11 +289,22 @@ describe('GET /v1/org/resources', () => {
       await spend(4_000n, { createdAt: new Date('2000-01-01T00:00:00Z') })
 
       expect(await usageOf()).toEqual({
-        fiveHour: usageLimitRatio(600n * 10_000_000n, rolling.fiveHourCents),
-        sevenDay: usageLimitRatio(600n * 10_000_000n, rolling.sevenDayCents),
+        fiveHour: usageLimitRatio(600n * 10_000_000n, rolling.registeredFiveHourCents),
+        sevenDay: usageLimitRatio(600n * 10_000_000n, rolling.registeredSevenDayCents),
         month: 0.075,
         resetsAt: nextMonthStartUtc(new Date()).toISOString(),
       })
+      await harness.db.update(orgUsageQuota).set({ monthFrom: sql`now()`, sevenDayFrom: sql`now()` })
+      expect(await usageOf()).toEqual({
+        fiveHour: 0.8,
+        sevenDay: 0,
+        month: 0,
+        resetsAt: nextMonthStartUtc(new Date()).toISOString(),
+      })
+      await setUsageQuotas(harness.db, { registeredSevenDayCents: null })
+      expect(await usageOf()).toMatchObject({ fiveHour: 0.8, sevenDay: null, month: 0 })
+      await setUsageQuotas(harness.db, { registeredFiveHourCents: null })
+      expect(await usageOf()).toMatchObject({ fiveHour: null, sevenDay: null, month: 0 })
     })
 
     it('leaves the rolling limits out until the member spends on a managed model', async () => {
@@ -308,12 +324,11 @@ describe('GET /v1/org/resources', () => {
 
     it('keeps both rolling limits after spend in the last 7 days, even with none in the last 5 hours', async () => {
       await showUsage()
-      const rolling = getInferenceQuotaLimits(getSettings(), false)
       await spend(500n, { createdAt: new Date(Date.now() - 6 * 60 * 60 * 1000) })
 
       expect(await usageOf()).toMatchObject({
         fiveHour: 0,
-        sevenDay: usageLimitRatio(500n * 10_000_000n, rolling.sevenDayCents),
+        sevenDay: usageLimitRatio(500n * 10_000_000n, rolling.registeredSevenDayCents),
       })
     })
 

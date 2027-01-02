@@ -66,6 +66,25 @@ describe('MemberUsageDetail', () => {
     cleanup()
   })
 
+  it('keeps the reset dialog open on failure and clears the choice on cancel', async () => {
+    const { requests } = await renderDetail()
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Reset quota' }))
+    open()
+    fireEvent.click(screen.getByRole('radio', { name: 'Last 7 days' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(requests.some((r) => r.method === 'POST')).toBe(false)
+    open()
+    expect(screen.getByRole('radio', { name: 'Last 7 days' })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: 'Last 5 hours' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quota' }))
+    await flush()
+    expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+      target: { kind: 'member', userId: 'u1' },
+      window: '5h',
+    })
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Last 5 hours' })).toBeChecked()
+  })
   it('refreshes the report when the turns open, so the count matches the rows', async () => {
     let turns = 0
     const { requests } = await renderDetail({ turns: () => turns })

@@ -5,12 +5,13 @@
 import { createAuth } from '@/auth/auth'
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
-import { orgUsageLimit } from '@/db/schema'
+import { orgMemberQuota, orgUsageLimit, orgUsageQuota } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { loadMemberGroups } from '@/org/access'
 import { createTestDb } from '@/test-utils/db'
 import { addTestMembership } from '@/test-utils/identity'
 import { seedLocalGroup, seedScimConnection, seedScimMembership } from '@/test-utils/org-groups'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } from 'bun:test'
 import { resolve } from 'path'
@@ -20,7 +21,8 @@ import {
   agentUsageProvider,
   calculateInferenceCost,
   checkManagedInferenceAdmission,
-  checkInferenceQuota,
+  decideQuota,
+  readInferenceSpend,
   getInferenceQuotaLimits,
   InferenceCostOverflowError,
   InferenceTokenCountOutOfRangeError,
@@ -90,6 +92,7 @@ describe('inference usage ledger', () => {
   })
 
   afterEach(async () => {
+    setSystemTime()
     await cleanup()
   })
 
@@ -357,8 +360,6 @@ describe('inference usage ledger', () => {
   })
 
   describe('fireworks', () => {
-    const limits = { fiveHourCents: 100, sevenDayCents: 1_000 }
-
     const clearCacheReadPrice = async (identity: ManagedInferenceIdentity) => {
       await database
         .update(inferencePrices)
@@ -368,13 +369,14 @@ describe('inference usage ledger', () => {
 
     it('admits seeded fireworks models with their list prices', async () => {
       await insertUser(database, 'fireworks-admission-user')
+      await setUsageQuotas(database, { registeredFiveHourCents: 100, registeredSevenDayCents: 1_000 })
 
       expect(
         await checkManagedInferenceAdmission(
           database,
           fireworksGlmIdentity,
           'fireworks-admission-user',
-          limits,
+          false,
           fixedHold('fireworks-glm-hold', 1n),
           noMonthlyLimit,
         ),
@@ -392,7 +394,7 @@ describe('inference usage ledger', () => {
           database,
           fireworksMinimaxIdentity,
           'fireworks-admission-user',
-          limits,
+          false,
           fixedHold('fireworks-minimax-hold', 1n),
           noMonthlyLimit,
         ),
@@ -771,13 +773,13 @@ describe('inference usage ledger', () => {
     it('leaves a user limit unchanged, while a managed row still counts', async () => {
       const userId = 'agent-limit-user'
       await insertUser(database, userId)
-      const limits = { fiveHourCents: 1, sevenDayCents: 1 }
+      await setUsageQuotas(database, { registeredFiveHourCents: 1, registeredSevenDayCents: 1 })
       await database
         .insert(inferencePrices)
         .values({ provider: 'agent', model: agentId, inputNanoUsdPerToken: 1_000_000n, outputNanoUsdPerToken: 0n })
 
       await recordAgentUsage(database, userId, agentId, { inputTokens: 100, outputTokens: 0, totalTokens: 100 })
-      const afterAgent = await checkInferenceQuota(database, userId, limits)
+      const afterAgent = decideQuota(await readInferenceSpend(database, userId, false), null)
 
       expect(afterAgent.fiveHourSpentNanoUsd).toBe(0n)
       expect(afterAgent.allowed).toBe(true)
@@ -789,13 +791,19 @@ describe('inference usage ledger', () => {
         outputNanoUsdPerToken: 2_000n,
       }
       await recordInferenceUsage(database, usageInput('agent-limit-managed', userId, managedPrice))
-      const afterManaged = await checkInferenceQuota(database, userId, limits)
+      const afterManaged = await readInferenceSpend(database, userId, false)
 
       expect(afterManaged.fiveHourSpentNanoUsd).toBe(10n * 1_000n + 20n * 2_000n)
     })
   })
 
   describe('rolling quotas', () => {
+    /** Keep PGlite's statement clock at the transaction start for exact boundary checks. */
+    const freezeClock = async () => {
+      const { rows } = await client.query<{ now: Date }>('select now()')
+      setSystemTime(rows[0].now)
+    }
+
     const insertSpend = async (userId: string, id: string, costNanoUsd: bigint, age: string) => {
       await database.execute(sql`
         insert into inference_usage (
@@ -807,6 +815,7 @@ describe('inference usage ledger', () => {
     }
 
     it('uses database-clock inclusive 5h and 7d boundaries', async () => {
+      await freezeClock()
       const userId = 'rolling-boundary-user'
       await insertUser(database, userId)
       await insertSpend(userId, 'inside-five', 1n, '4 hours 59 minutes')
@@ -815,7 +824,8 @@ describe('inference usage ledger', () => {
       await insertSpend(userId, 'exact-seven', 8n, '7 days')
       await insertSpend(userId, 'outside-seven', 16n, '7 days 1 millisecond')
 
-      const decision = await checkInferenceQuota(database, userId, { fiveHourCents: 1, sevenDayCents: 1 })
+      await setUsageQuotas(database, { registeredFiveHourCents: 1, registeredSevenDayCents: 1 })
+      const decision = decideQuota(await readInferenceSpend(database, userId, false), null)
 
       expect(decision.fiveHourSpentNanoUsd).toBe(3n)
       expect(decision.sevenDaySpentNanoUsd).toBe(15n)
@@ -831,7 +841,8 @@ describe('inference usage ledger', () => {
       await insertUser(database, userId)
       await insertSpend(userId, `${userId}-usage`, costNanoUsd, '1 hour')
 
-      const decision = await checkInferenceQuota(database, userId, { fiveHourCents: 1, sevenDayCents: 10 })
+      await setUsageQuotas(database, { registeredFiveHourCents: 1, registeredSevenDayCents: 10 })
+      const decision = decideQuota(await readInferenceSpend(database, userId, false), null)
 
       expect(decision.allowed).toBe(allowed)
       expect(decision.exceededWindow).toBe(allowed ? null : '5h')
@@ -842,7 +853,8 @@ describe('inference usage ledger', () => {
       await insertUser(database, userId)
       await insertSpend(userId, 'both-windows-usage', oneCentNanoUsd, '1 hour')
 
-      const decision = await checkInferenceQuota(database, userId, { fiveHourCents: 1, sevenDayCents: 1 })
+      await setUsageQuotas(database, { registeredFiveHourCents: 1, registeredSevenDayCents: 1 })
+      const decision = decideQuota(await readInferenceSpend(database, userId, false), null)
 
       expect(decision.allowed).toBe(false)
       expect(decision.exceededWindow).toBe('5h')
@@ -853,7 +865,8 @@ describe('inference usage ledger', () => {
       await insertUser(database, userId)
       await insertSpend(userId, 'seven-day-only-usage', oneCentNanoUsd, '6 hours')
 
-      const decision = await checkInferenceQuota(database, userId, { fiveHourCents: 1, sevenDayCents: 1 })
+      await setUsageQuotas(database, { registeredFiveHourCents: 1, registeredSevenDayCents: 1 })
+      const decision = decideQuota(await readInferenceSpend(database, userId, false), null)
 
       expect(decision.fiveHourSpentNanoUsd).toBe(0n)
       expect(decision.allowed).toBe(false)
@@ -872,13 +885,171 @@ describe('inference usage ledger', () => {
         }) as InferenceDatabase['select'],
       }
 
-      await checkInferenceQuota(countingDatabase, userId, { fiveHourCents: 1, sevenDayCents: 1 })
+      await setUsageQuotas(database, { registeredFiveHourCents: 7 })
+      expect(await readInferenceSpend(countingDatabase, userId, false)).toMatchObject({
+        limits: { fiveHourCents: 7, sevenDayCents: null },
+        fiveHourSpentNanoUsd: 0n,
+        sevenDaySpentNanoUsd: 0n,
+        monthSpentNanoUsd: 0n,
+        hasRollingSpend: false,
+      })
 
       expect(selectCalls).toBe(1)
     })
 
+    it.each([
+      [null, null, null, 20n, null],
+      [null, null, 9, 9n, '7d'],
+      [null, 8, null, 8n, '5h'],
+      [null, 8, 9, 8n, '5h'],
+      [7, null, null, 7n, 'month'],
+      [7, null, 9, 7n, 'month'],
+      [7, 8, null, 7n, 'month'],
+      [7, 8, 9, 7n, 'month'],
+    ] as const)('meters month %s, five hours %s and seven days %s', async (month, five, week, held, first) => {
+      const userId = 'optional-limits'
+      await insertUser(database, userId)
+      await setUsageQuotas(database, { registeredFiveHourCents: five, registeredSevenDayCents: week })
+      const admit = (id: string, cost: bigint) =>
+        checkManagedInferenceAdmission(
+          database,
+          deepseekIdentity,
+          userId,
+          false,
+          fixedHold(id, cost),
+          async () => month,
+        )
+      expect((await admit('maximum', 20n * oneCentNanoUsd)).outcome).toBe('allowed')
+      const [row] = await database.select().from(inferenceUsage).where(eq(inferenceUsage.id, 'maximum'))
+      expect(row.costNanoUsd).toBe(held * oneCentNanoUsd)
+      await retainInferenceHold(database, row.id)
+      expect(decideQuota(await readInferenceSpend(database, userId, false), month).exceededWindow).toBe(first)
+      await insertSpend(userId, 'more', 10n * oneCentNanoUsd, '0 seconds')
+      const result = await admit('free', 0n)
+      if (first === null) {
+        expect(result.outcome).toBe('allowed')
+      } else {
+        expect(result).toMatchObject({ outcome: 'quota-exceeded', decision: { exceededWindow: first } })
+      }
+    })
+
+    it('sums uncapped holds beyond the range of a single ledger row', async () => {
+      await insertUser(database, 'uncapped')
+      for (const id of ['first', 'second']) {
+        const result = await checkManagedInferenceAdmission(
+          database,
+          deepseekIdentity,
+          'uncapped',
+          false,
+          fixedHold(id, postgresBigintMax),
+          noMonthlyLimit,
+        )
+        expect(result.outcome).toBe('allowed')
+      }
+      expect((await readInferenceSpend(database, 'uncapped', false)).monthSpentNanoUsd).toBe(2n * postgresBigintMax)
+    })
+
+    it('fails closed when the public server has not seeded the settings', async () => {
+      await database.delete(orgUsageQuota).where(eq(orgUsageQuota.orgId, getCurrentOrganizationId()))
+      await expect(readInferenceSpend(database, 'first-turn', false)).rejects.toMatchObject({
+        statusCode: 503,
+        body: { code: 'USAGE_QUOTA_UNAVAILABLE' },
+      })
+    })
+
+    for (const scope of ['member', 'organization'] as const) {
+      it.each(['fiveHourFrom', 'sevenDayFrom', 'monthFrom', 'all'] as const)(
+        `applies the ${scope} %s reset strictly after its microsecond`,
+        async (window) => {
+          const userId = 'reset-member'
+          const peer = 'reset-peer'
+          await insertUser(database, userId)
+          await insertUser(database, peer)
+          const membership = await addTestMembership(database, userId)
+          await addTestMembership(database, peer)
+          for (const id of [userId, peer]) {
+            await insertSpend(id, id + '-at', 1n, '0 seconds')
+            await insertSpend(id, id + '-after', 2n, '-1 microsecond')
+          }
+          const floor = sql`now()`
+          const reset =
+            window === 'all' ? { fiveHourFrom: floor, sevenDayFrom: floor, monthFrom: floor } : { [window]: floor }
+          if (scope === 'member') {
+            await database.insert(orgMemberQuota).values({ membershipId: membership.id, ...reset })
+          } else {
+            await database.update(orgUsageQuota).set(reset).where(eq(orgUsageQuota.orgId, getCurrentOrganizationId()))
+          }
+          const expected = {
+            fiveHourSpentNanoUsd: 'fiveHourFrom' in reset ? 2n : 3n,
+            sevenDaySpentNanoUsd: 'sevenDayFrom' in reset ? 2n : 3n,
+            monthSpentNanoUsd: 'monthFrom' in reset ? 2n : 3n,
+            monthToDateNanoUsd: 3n,
+          }
+          expect(await readInferenceSpend(database, userId, false)).toMatchObject(expected)
+          expect(await readInferenceSpend(database, peer, false)).toMatchObject(
+            scope === 'organization'
+              ? expected
+              : {
+                  fiveHourSpentNanoUsd: 3n,
+                  sevenDaySpentNanoUsd: 3n,
+                  monthSpentNanoUsd: 3n,
+                  monthToDateNanoUsd: 3n,
+                },
+          )
+        },
+      )
+    }
+
+    it('takes the later reset per window without extending the natural window, and ignores both for anonymous calls', async () => {
+      const userId = 'overlapping-resets'
+      await insertUser(database, userId)
+      const membership = await addTestMembership(database, userId)
+      await setUsageQuotas(database, { anonymousFiveHourCents: 1, registeredFiveHourCents: 2 })
+      await insertSpend(userId, 'old', 1n, '6 hours')
+      await insertSpend(userId, 'recent', oneCentNanoUsd, '0 seconds')
+      await database
+        .update(orgUsageQuota)
+        .set({
+          fiveHourFrom: sql`now()`,
+          sevenDayFrom: sql`now() - interval '1 hour'`,
+          monthFrom: sql`now()`,
+        })
+        .where(eq(orgUsageQuota.orgId, getCurrentOrganizationId()))
+      await database.insert(orgMemberQuota).values({
+        membershipId: membership.id,
+        fiveHourFrom: sql`now() - interval '1 hour'`,
+        sevenDayFrom: sql`now()`,
+      })
+      expect(await readInferenceSpend(database, userId, false)).toMatchObject({
+        fiveHourSpentNanoUsd: 0n,
+        sevenDaySpentNanoUsd: 0n,
+        monthSpentNanoUsd: 0n,
+        hasRollingSpend: true,
+      })
+      const anonymous = await readInferenceSpend(database, userId, true)
+      expect(anonymous).toMatchObject({
+        fiveHourSpentNanoUsd: oneCentNanoUsd,
+        sevenDaySpentNanoUsd: oneCentNanoUsd + 1n,
+        monthSpentNanoUsd: anonymous.monthToDateNanoUsd,
+        limits: { fiveHourCents: 1, sevenDayCents: null },
+      })
+      expect(decideQuota(anonymous, null).exceededWindow).toBe('5h')
+      const early = sql`now() - interval '8 days'`
+      await database
+        .update(orgUsageQuota)
+        .set({ fiveHourFrom: early })
+        .where(eq(orgUsageQuota.orgId, getCurrentOrganizationId()))
+      await database
+        .update(orgMemberQuota)
+        .set({ fiveHourFrom: early })
+        .where(eq(orgMemberQuota.membershipId, membership.id))
+      expect((await readInferenceSpend(database, userId, false)).fiveHourSpentNanoUsd).toBe(oneCentNanoUsd)
+    })
+
     describe('holds', () => {
-      const limits = { fiveHourCents: 10, sevenDayCents: 100 }
+      beforeEach(async () => {
+        await setUsageQuotas(database, { registeredFiveHourCents: 10, registeredSevenDayCents: 100 })
+      })
       const sixCents = 6n * oneCentNanoUsd
       const sixCentCounts = { promptTokens: 200_000, completionTokens: 0, totalTokens: 200_000 }
       const admit = (userId: string, id: string, maxCostNanoUsd = sixCents) =>
@@ -886,7 +1057,7 @@ describe('inference usage ledger', () => {
           database,
           deepseekIdentity,
           userId,
-          limits,
+          false,
           fixedHold(id, maxCostNanoUsd),
           noMonthlyLimit,
         )
@@ -924,7 +1095,7 @@ describe('inference usage ledger', () => {
 
         expect(crowdedOutcomes.map(({ outcome }) => outcome).sort()).toEqual(['allowed', 'request-in-progress'])
         expect(roomyOutcomes.map(({ outcome }) => outcome)).toEqual(['allowed', 'allowed'])
-        expect((await checkInferenceQuota(database, roomy, limits)).fiveHourSpentNanoUsd).toBe(2n * fourCents)
+        expect((await readInferenceSpend(database, roomy, false)).fiveHourSpentNanoUsd).toBe(2n * fourCents)
       })
 
       it('holds a lone request at most what is left, down to the last nano-dollar', async () => {
@@ -955,9 +1126,11 @@ describe('inference usage ledger', () => {
         }
 
         const indexOf = (fragment: string) => statements.findIndex((statement) => statement.includes(fragment))
+        expect(statements.filter((statement) => statement.includes('from "org_usage_quota"'))).toHaveLength(1)
+        expect(statements[indexOf('insert into "inference_usage"')]).toContain('statement_timestamp()')
         expect(indexOf('pg_advisory_xact_lock')).toBeGreaterThan(-1)
-        expect(indexOf('pg_advisory_xact_lock')).toBeLessThan(indexOf('sum("cost_nano_usd")'))
-        expect(indexOf('sum("cost_nano_usd")')).toBeLessThan(indexOf('insert into "inference_usage"'))
+        expect(indexOf('pg_advisory_xact_lock')).toBeLessThan(indexOf('sum("inference_usage"."cost_nano_usd")'))
+        expect(indexOf('sum("inference_usage"."cost_nano_usd")')).toBeLessThan(indexOf('insert into "inference_usage"'))
       })
 
       it('admits up to the exact limit one at a time, then refuses', async () => {
@@ -968,7 +1141,7 @@ describe('inference usage ledger', () => {
 
         expect((await admit(userId, 'sequential-a')).outcome).toBe('allowed')
         await recordInferenceUsage(database, usageInput('sequential-a', userId, price, sixCentCounts))
-        const decision = await checkInferenceQuota(database, userId, limits)
+        const decision = await readInferenceSpend(database, userId, false)
         expect(decision.fiveHourSpentNanoUsd).toBe(10n * oneCentNanoUsd)
         expect((await admit(userId, 'sequential-b')).outcome).toBe('quota-exceeded')
         expect(await holdRow('sequential-b')).toBeUndefined()
@@ -981,7 +1154,7 @@ describe('inference usage ledger', () => {
 
         await admit(userId, 'settled-hold')
         expect(await holdRow('settled-hold')).toMatchObject({ settled: false, costNanoUsd: sixCents, totalTokens: 0 })
-        expect((await checkInferenceQuota(database, userId, limits)).fiveHourSpentNanoUsd).toBe(sixCents)
+        expect((await readInferenceSpend(database, userId, false)).fiveHourSpentNanoUsd).toBe(sixCents)
 
         expect(await recordInferenceUsage(database, usageInput('settled-hold', userId, price))).toBe('inserted')
         expect(
@@ -1051,20 +1224,72 @@ describe('inference usage ledger', () => {
         // whole limit is admitted alone, held at what is left. The 7-day window still charges the old hold.
         expect((await admit(userId, 'after-window', 50n * oneCentNanoUsd)).outcome).toBe('allowed')
         expect(await holdRow('after-window')).toMatchObject({ settled: false, costNanoUsd: 10n * oneCentNanoUsd })
-        expect((await checkInferenceQuota(database, userId, limits)).sevenDaySpentNanoUsd).toBe(20n * oneCentNanoUsd)
+        expect((await readInferenceSpend(database, userId, false)).sevenDaySpentNanoUsd).toBe(20n * oneCentNanoUsd)
+      })
+
+      it('only blocks on live holds in the windows they still charge', async () => {
+        await freezeClock()
+        const userId = 'split-hold'
+        await insertUser(database, userId)
+        await admit(userId, 'old-hold')
+        await database
+          .update(inferenceUsage)
+          .set({ createdAt: sql`now() - interval '5 hours'` })
+          .where(eq(inferenceUsage.id, 'old-hold'))
+        await database.update(orgUsageQuota).set({ fiveHourFrom: sql`now()` })
+        expect(await readInferenceSpend(database, userId, false)).toMatchObject({
+          fiveHourLiveHold: false,
+          sevenDayLiveHold: true,
+          fiveHourSpentNanoUsd: 0n,
+          sevenDaySpentNanoUsd: sixCents,
+        })
+        expect((await admit(userId, 'too-big-for-week', 95n * oneCentNanoUsd)).outcome).toBe('request-in-progress')
+        expect((await admit(userId, 'fits-week', 15n * oneCentNanoUsd)).outcome).toBe('allowed')
+        expect((await holdRow('fits-week')).costNanoUsd).toBe(10n * oneCentNanoUsd)
+        await releaseInferenceHold(database, 'fits-week')
+        await database.update(orgUsageQuota).set({ sevenDayFrom: sql`now()` })
+        expect((await admit(userId, 'cleared', 100n * oneCentNanoUsd)).outcome).toBe('allowed')
+      })
+
+      it('keeps settlement before a reset and charges the next hold after it', async () => {
+        const userId = 'reset-during-request'
+        await insertUser(database, userId)
+        const price = await loadRequiredPrice(database, deepseekIdentity)
+        await admit(userId, 'running')
+        const before = await holdRow('running')
+        const floor = sql`(select created_at from inference_usage where id = 'running')`
+        await database.update(orgUsageQuota).set({ fiveHourFrom: floor, sevenDayFrom: floor, monthFrom: floor })
+        expect(await readInferenceSpend(database, userId, false)).toMatchObject({
+          fiveHourLiveHold: false,
+          sevenDayLiveHold: false,
+          monthLiveHold: false,
+          fiveHourSpentNanoUsd: 0n,
+          sevenDaySpentNanoUsd: 0n,
+          monthSpentNanoUsd: 0n,
+        })
+        await recordInferenceUsage(database, usageInput('running', userId, price, sixCentCounts))
+        expect((await holdRow('running')).createdAt).toEqual(before.createdAt)
+        expect((await admit(userId, 'next')).outcome).toBe('allowed')
+        expect(await readInferenceSpend(database, userId, false)).toMatchObject({
+          fiveHourSpentNanoUsd: sixCents,
+          sevenDaySpentNanoUsd: sixCents,
+          monthSpentNanoUsd: sixCents,
+          monthToDateNanoUsd: 2n * sixCents,
+          monthLiveHold: true,
+        })
       })
 
       it('holds and admits against the 7-day window when it has less left', async () => {
         const userId = 'seven-day-holds-user'
         await insertUser(database, userId)
         await insertSpend(userId, 'seven-day-holds-spend', 4n * oneCentNanoUsd, '6 hours')
-        const sevenDayLimits = { fiveHourCents: 100, sevenDayCents: 10 }
+        await setUsageQuotas(database, { registeredFiveHourCents: 100, registeredSevenDayCents: 10 })
         const admitWeekly = (id: string, maxCostNanoUsd: bigint) =>
           checkManagedInferenceAdmission(
             database,
             deepseekIdentity,
             userId,
-            sevenDayLimits,
+            false,
             fixedHold(id, maxCostNanoUsd),
             noMonthlyLimit,
           )
@@ -1080,6 +1305,7 @@ describe('inference usage ledger', () => {
     it('preserves missing-price precedence when quota is also exceeded', async () => {
       const userId = 'missing-price-exceeded-quota-user'
       await insertUser(database, userId)
+      await setUsageQuotas(database, { registeredFiveHourCents: 1 })
       await insertSpend(userId, 'missing-price-exceeded-quota-usage', oneCentNanoUsd, '1 hour')
       await database
         .delete(inferencePrices)
@@ -1095,7 +1321,7 @@ describe('inference usage ledger', () => {
           database,
           deepseekIdentity,
           userId,
-          { fiveHourCents: 1, sevenDayCents: 1 },
+          false,
           fixedHold('missing-price-hold', 1n),
           noMonthlyLimit,
         ),
@@ -1116,7 +1342,8 @@ describe('inference usage ledger', () => {
         await recordInferenceUsage(database, usageInput(id, userId, price, counts))
       }
 
-      const decision = await checkInferenceQuota(database, userId, { fiveHourCents: 10, sevenDayCents: 100 })
+      await setUsageQuotas(database, { registeredFiveHourCents: 10, registeredSevenDayCents: 100 })
+      const decision = decideQuota(await readInferenceSpend(database, userId, false), null)
 
       expect(decision.fiveHourSpentNanoUsd).toBe(101_250_000n)
       expect(decision.sevenDaySpentNanoUsd).toBe(101_250_000n)
@@ -1126,10 +1353,10 @@ describe('inference usage ledger', () => {
 
     it('selects anonymous and registered quota limits', () => {
       const settings = {
-        inferenceQuotaAnonymousFiveHourCents: 10,
-        inferenceQuotaAnonymousSevenDayCents: 60,
-        inferenceQuotaRegisteredFiveHourCents: 1_500,
-        inferenceQuotaRegisteredSevenDayCents: 7_500,
+        anonymousFiveHourCents: 10,
+        anonymousSevenDayCents: 60,
+        registeredFiveHourCents: 1_500,
+        registeredSevenDayCents: 7_500,
       }
 
       expect(getInferenceQuotaLimits(settings, true)).toEqual({ fiveHourCents: 10, sevenDayCents: 60 })
@@ -1245,10 +1472,54 @@ describe('monthly usage limits', () => {
     expect(await usageLimitReached(deps(), userId)).toBe(true)
   })
 
+  it('uses the new UTC month even when the transaction started in the previous one', async () => {
+    await start(new Date('2026-03-31T23:59:59Z'))
+    const { userId } = await seedMember()
+    await spend(userId, 1)
+    expect((await readInferenceSpend(db, userId, false)).monthSpentNanoUsd).toBe(oneCentNanoUsd)
+    setSystemTime(new Date('2026-04-01T00:00:00Z'))
+    expect(await readInferenceSpend(db, userId, false)).toMatchObject({
+      monthSpentNanoUsd: 0n,
+      monthToDateNanoUsd: 0n,
+    })
+  })
+
+  it('only treats a managed hold as running in the month that still counts it', async () => {
+    await start(new Date('2026-04-01T00:30:00Z'))
+    const { userId, membershipId } = await seedMember()
+    const admit = (id: string) =>
+      checkManagedInferenceAdmission(db, deepseekIdentity, userId, false, fixedHold(id, oneCentNanoUsd), async () => 1)
+    expect((await admit('prior')).outcome).toBe('allowed')
+    expect((await admit('crowded')).outcome).toBe('request-in-progress')
+    await db
+      .update(inferenceUsage)
+      .set({ createdAt: new Date('2026-03-31T23:59:59Z') })
+      .where(eq(inferenceUsage.id, 'prior'))
+    expect((await admit('new-month')).outcome).toBe('allowed')
+    await db.insert(orgMemberQuota).values({ membershipId, monthFrom: sql`statement_timestamp()` })
+    expect((await admit('after-reset')).outcome).toBe('allowed')
+  })
+
+  it('applies the monthly reset to agent turns and keeps their full history', async () => {
+    await start()
+    const { userId, membershipId } = await seedMember()
+    await setLimit(10, { membershipId })
+    await spend(userId, 10)
+    expect(await usageLimitReached(deps(), userId)).toBe(true)
+    await db.insert(orgMemberQuota).values({ membershipId, monthFrom: sql`now()` })
+    expect(await usageLimitReached(deps(), userId)).toBe(false)
+    expect(await readInferenceSpend(db, userId, false)).toMatchObject({
+      monthSpentNanoUsd: 0n,
+      monthToDateNanoUsd: 10n * oneCentNanoUsd,
+      hasRollingSpend: false,
+    })
+  })
+
   it('counts from the start of the UTC month', async () => {
     await start(new Date('2026-04-01T00:30:00Z'))
     const { userId, membershipId } = await seedMember()
     await setLimit(100, { membershipId })
+    await db.update(orgUsageQuota).set({ monthFrom: new Date('2026-03-01T00:00:00Z') })
     await spend(userId, 500, { createdAt: new Date('2026-03-31T23:59:59Z') })
     expect(await usageLimitReached(deps(), userId)).toBe(false)
     await spend(userId, 100, { createdAt: new Date('2026-04-01T00:00:00Z') })
@@ -1258,7 +1529,7 @@ describe('monthly usage limits', () => {
   it('refuses a managed request in the month window and caps its hold at what is left of the month', async () => {
     await start()
     const { userId } = await seedMember()
-    const limits = { fiveHourCents: 10_000, sevenDayCents: 10_000 }
+    await setUsageQuotas(db, { registeredFiveHourCents: 10_000, registeredSevenDayCents: 10_000 })
     const monthlyLimit = async () => 100
     await spend(userId, 70)
 
@@ -1267,7 +1538,7 @@ describe('monthly usage limits', () => {
       db,
       deepseekIdentity,
       userId,
-      limits,
+      false,
       fixedHold(holdId, 50n * oneCentNanoUsd),
       monthlyLimit,
     )
@@ -1280,7 +1551,7 @@ describe('monthly usage limits', () => {
       db,
       deepseekIdentity,
       userId,
-      limits,
+      false,
       fixedHold(crypto.randomUUID(), oneCentNanoUsd),
       monthlyLimit,
     )

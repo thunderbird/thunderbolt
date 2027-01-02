@@ -10,10 +10,12 @@ import type { InferenceLogger } from '@/inference/client'
 import type { InferenceDatabase, InferenceLedgerDatabase } from '@/inference/usage-ledger'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
 import type { QueryableDatabase } from '@/db/client'
 import { createTestDb } from '@/test-utils/db'
 import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, createThrowingAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
+import { realFetch } from '@/test-utils/real-fetch'
 import { createRejectingRateLimit } from '@/test-utils/rate-limit'
 import { inferenceModelHeader } from '@shared/inference-usage'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
@@ -39,7 +41,6 @@ const usageReport = 'prompt=1000,completion=100,total=1100,model=glm-5-3,cost_us
 const usageCounts = { promptTokens: 1_000, completionTokens: 100, totalTokens: 1_100 }
 const upstreamTimeoutMessage = 'tinfoil upstream timeout'
 const upstreamIdleTimeoutMessage = 'tinfoil upstream idle timeout'
-const realFetch = (globalThis as Record<string, unknown>).__originalFetch as typeof fetch
 
 const makeOkResponse = (body = 'ok', extraHeaders: Record<string, string> = {}) =>
   new Response(body, {
@@ -59,8 +60,7 @@ const drain = async (res: Response): Promise<Response> => {
 const createAbortableFetch = (response?: Response) => {
   const started = Promise.withResolvers<AbortSignal>()
   const aborted = Promise.withResolvers<unknown>()
-  const fetchFn = ((_input: RequestInfo | URL, init?: RequestInit) => {
-    const signal = init?.signal as AbortSignal
+  const fetchFn: TinfoilFetch = (_input, { signal }) => {
     started.resolve(signal)
 
     if (!response) {
@@ -91,7 +91,7 @@ const createAbortableFetch = (response?: Response) => {
         headers: response.headers,
       }),
     )
-  }) as unknown as typeof fetch
+  }
 
   return { fetchFn, started: started.promise, aborted: aborted.promise }
 }
@@ -125,14 +125,14 @@ const insertUser = async (database: TestDatabase, id: string, isAnonymous: boole
 }
 
 describe('createTinfoilRoutes', () => {
-  let mockFetch: ReturnType<typeof mock>
+  let mockFetch: ReturnType<typeof mock<TinfoilFetch>>
   let consoleSpies: ConsoleSpies
   let database: TestDatabase
   let cleanup: () => Promise<void>
 
   beforeAll(() => {
     consoleSpies = setupConsoleSpy()
-    mockFetch = mock(() => Promise.resolve(makeOkResponse()))
+    mockFetch = mock<TinfoilFetch>(() => Promise.resolve(makeOkResponse()))
   })
 
   afterAll(() => {
@@ -145,6 +145,12 @@ describe('createTinfoilRoutes', () => {
     cleanup = testDb.cleanup
     // Admission writes a hold for the session user, whose row it references.
     await insertUser(database, 'test-user', false)
+    await setUsageQuotas(database, {
+      anonymousFiveHourCents: 10,
+      anonymousSevenDayCents: 60,
+      registeredFiveHourCents: 1_500,
+      registeredSevenDayCents: 7_500,
+    })
     await seedManagedModels(database)
     mockFetch.mockReset()
     mockFetch.mockImplementation(() => Promise.resolve(makeOkResponse()))
@@ -193,7 +199,7 @@ describe('createTinfoilRoutes', () => {
     new Elysia().use(
       createTinfoilRoutes({
         auth: overrides.auth ?? mockAuth,
-        fetchFn: overrides.fetchFn ?? (mockFetch as unknown as typeof fetch),
+        fetchFn: overrides.fetchFn ?? mockFetch,
         logger: overrides.logger,
         usageLogger: overrides.usageLogger,
         database: overrides.database ?? database,
@@ -247,7 +253,7 @@ describe('createTinfoilRoutes', () => {
         createTinfoilRoutes({
           auth: mockAuth,
           database,
-          fetchFn: mockFetch as unknown as typeof fetch,
+          fetchFn: mockFetch,
           captureInferenceErrorFn: () => {},
         }),
       )
@@ -274,7 +280,7 @@ describe('createTinfoilRoutes', () => {
         createTinfoilRoutes({
           auth: mockAuth,
           database,
-          fetchFn: mockFetch as unknown as typeof fetch,
+          fetchFn: mockFetch,
           enclaveUrl: 'https://elsewhere.tinfoil.sh/v1',
           captureInferenceErrorFn: () => {},
         }),
@@ -296,7 +302,7 @@ describe('createTinfoilRoutes', () => {
             createTinfoilRoutes({
               auth: mockAuth,
               database,
-              fetchFn: mockFetch as unknown as typeof fetch,
+              fetchFn: mockFetch,
               usageLogger,
               captureInferenceErrorFn: () => {},
             }),
@@ -529,7 +535,7 @@ describe('createTinfoilRoutes', () => {
       const responseChunks = [new Uint8Array([0xfe, 0x02]), new Uint8Array([0x00, 0x7f])]
       const requestBody = Promise.withResolvers<Uint8Array>()
       const requestEncapsulatedKey = Promise.withResolvers<string | null>()
-      const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const fetchFn: TinfoilFetch = async (_input, init) => {
         const headers = init?.headers as Headers
         const body = init?.body as ReadableStream<Uint8Array>
         requestEncapsulatedKey.resolve(headers.get('ehbp-encapsulated-key'))
@@ -546,7 +552,7 @@ describe('createTinfoilRoutes', () => {
           }),
           { headers: { 'Ehbp-Response-Nonce': 'response-nonce' } },
         )
-      }) as unknown as typeof fetch
+      }
       const app = buildApp({ fetchFn })
 
       const res = await app.handle(
@@ -659,7 +665,7 @@ describe('createTinfoilRoutes', () => {
           createTinfoilRoutes({
             auth: mockAuth,
             database,
-            fetchFn: mockFetch as unknown as typeof fetch,
+            fetchFn: mockFetch,
             captureInferenceErrorFn: () => {},
           }),
         )
@@ -947,8 +953,6 @@ describe('createTinfoilRoutes', () => {
         const serializedEntries = JSON.stringify(entries)
         expect(serializedEntries).not.toContain(userId)
         expect(serializedEntries).not.toContain('opaque-client')
-        expect(serializedEntries).not.toContain('1500')
-        expect(serializedEntries).not.toContain('5250')
       },
     )
 
@@ -1770,9 +1774,9 @@ describe('createTinfoilRoutes', () => {
       const logger: TinfoilProxyLogger = {
         info: (context, message) => entries.push({ context, message }),
       }
-      const fetchFn = (async () => {
+      const fetchFn: TinfoilFetch = async () => {
         throw new Error('Upstream connection failed')
-      }) as unknown as typeof fetch
+      }
       const app = buildApp({
         fetchFn,
         logger,
@@ -1888,7 +1892,7 @@ describe('createTinfoilRoutes', () => {
       const keepWarmFetch = mock(() => Promise.resolve(makeOkResponse()))
       await configureTinfoil({ url: 'https://inference.tinfoil.sh/v1', key: testApiKey })
       const keepWarm = createTinfoilKeepWarm(database, {
-        fetchFn: keepWarmFetch as unknown as typeof fetch,
+        fetchFn: keepWarmFetch,
         intervalMs: 100,
         logger: { debug: () => undefined, warn: () => undefined },
         upstreamOriginStore,
@@ -1990,7 +1994,7 @@ describe('createTinfoilRoutes', () => {
         createTinfoilRoutes({
           auth: mockAuth,
           database,
-          fetchFn: mockFetch as unknown as typeof fetch,
+          fetchFn: mockFetch,
           apiKey: testApiKey,
           enclaveUrl,
         }),

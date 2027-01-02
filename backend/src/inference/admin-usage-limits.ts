@@ -36,14 +36,14 @@ import { type Static, t } from 'elysia'
 
 // Postgres text cannot hold a NUL, so an id with one is a 422 rather than a database error.
 // Group ids share the user-id length bound.
-const id = t.String({ minLength: 1, maxLength: usageUserIdMaxLength, pattern: '^[^\\u0000]*$' })
+export const usageId = t.String({ minLength: 1, maxLength: usageUserIdMaxLength, pattern: '^[^\\u0000]*$' })
 const monthlyLimitCents = t.Union([t.Integer({ minimum: 1, maximum: usageLimitMaxCents }), t.Null()])
 
 export const setUsageLimitBody = t.Object(
   {
     target: t.Union([
-      t.Object({ kind: t.Literal('member'), userId: id }, { additionalProperties: false }),
-      t.Object({ kind: t.Literal('group'), groupId: id }, { additionalProperties: false }),
+      t.Object({ kind: t.Literal('member'), userId: usageId }, { additionalProperties: false }),
+      t.Object({ kind: t.Literal('group'), groupId: usageId }, { additionalProperties: false }),
     ]),
     monthlyLimitCents,
   },
@@ -52,7 +52,7 @@ export const setUsageLimitBody = t.Object(
 
 export const setMemberUsageLimitsBody = t.Object(
   {
-    userIds: t.Array(id, { minItems: 1, maxItems: usageLimitBulkMaxMembers, uniqueItems: true }),
+    userIds: t.Array(usageId, { minItems: 1, maxItems: usageLimitBulkMaxMembers, uniqueItems: true }),
     monthlyLimitCents,
   },
   { additionalProperties: false },
@@ -64,7 +64,7 @@ export type UsageLimitView = Omit<UsageLimitWireView, 'updatedAt'> & { updatedAt
 export const usageLimitListQuery = t.Object({
   ...pageQuery,
   kind: t.Optional(t.Union([t.Literal('member'), t.Literal('group')])),
-  userIds: t.Optional(t.ArrayQuery(id, { maxItems: adminPageMaxSize })),
+  userIds: t.Optional(t.ArrayQuery(usageId, { maxItems: adminPageMaxSize })),
 })
 
 /** The limits of one kind, or of both, as `kind` picks; a member limit also needs its member to stay in the org. */
@@ -208,19 +208,25 @@ type UsageLimitChange = Static<typeof setUsageLimitBody> & { actorId: string }
  * Set a target's limit, or remove it with null, in the caller's transaction. A change to nothing writes nothing and
  * records nothing.
  */
-const applyUsageLimit = async (tx: QueryableDatabase, { target, monthlyLimitCents, actorId }: UsageLimitChange) => {
+export const applyUsageLimit = async (
+  tx: QueryableDatabase,
+  { target, monthlyLimitCents, actorId }: UsageLimitChange,
+  validateRaise?: () => Promise<number>,
+) => {
   const resolved = await resolveTarget(tx, target)
   // Two admins changing one target wait on each other, so each reads the limit the other left. The lock works
   // before the target has a row. `hashtext` is 32 bits, so two targets can share a lock and then only wait.
   const lockKey = `usage-limit:${getCurrentOrganizationId()}:${resolved.audit.type}:${resolved.audit.id}`
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`)
+  // A request can raise a group-derived limit even when this member has no override yet.
+  const previousLimit = await validateRaise?.()
   const [current] = await tx
     .select({ monthlyLimitCents: orgUsageLimit.monthlyLimitCents })
     .from(orgUsageLimit)
     .where(targetWhere(resolved))
   const from = current?.monthlyLimitCents ?? null
   if (from === monthlyLimitCents) {
-    return
+    return previousLimit
   }
   if (monthlyLimitCents === null) {
     // Hard delete, like a resource grant: the audit event below keeps the history.
@@ -240,6 +246,7 @@ const applyUsageLimit = async (tx: QueryableDatabase, { target, monthlyLimitCent
     connectionId: resolved.connectionId,
     changes: { monthlyLimitCents: { from, to: monthlyLimitCents } },
   })
+  return previousLimit
 }
 
 /** Set a target's limit, or remove it with null. */

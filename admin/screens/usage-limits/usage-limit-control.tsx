@@ -38,11 +38,8 @@ export const LimitChoice = ({ children, ...input }: ComponentProps<'input'> & { 
   </label>
 )
 
-/**
- * A monthly dollar amount: the dollar sign on the side the locale writes it, then "per month". The field takes
- * plain digits; the sign sits beside it so a wider sign ("US$") never covers them.
- */
-export const MonthlyAmountInput = (props: ComponentProps<typeof Input>) => {
+/** Keep the locale's currency sign outside the editable digits. */
+export const AmountInput = ({ monthly, ...props }: ComponentProps<typeof Input> & { monthly?: boolean }) => {
   const { usdSymbol } = useFormatters()
   const sign = (
     <span aria-hidden="true" className="shrink-0 text-[length:var(--font-size-body)] text-muted-foreground">
@@ -54,12 +51,16 @@ export const MonthlyAmountInput = (props: ComponentProps<typeof Input>) => {
       {usdSymbol.before && sign}
       <Input inputMode="decimal" autoComplete="off" className="w-32" {...props} />
       {!usdSymbol.before && sign}
-      <span className="shrink-0 text-[length:var(--font-size-body)]">
-        <Trans>per month</Trans>
-      </span>
+      {monthly && (
+        <span className="shrink-0 text-[length:var(--font-size-body)]">
+          <Trans>per month</Trans>
+        </span>
+      )}
     </div>
   )
 }
+
+export const MonthlyAmountInput = (props: ComponentProps<typeof Input>) => <AmountInput monthly {...props} />
 
 /**
  * The monthly limit of a member or a group: the trigger shows the amount that applies today over where it comes

@@ -12,9 +12,10 @@ import {
 } from '@shared/org-connections'
 import { orgModelVisibilities } from '@shared/org-models'
 import { orgResourceOrigins } from '@shared/org-resources'
-import { usageLimitMaxCents } from '@shared/usage-limits'
+import { usageLimitMaxCents, usageRequestResolutions, usageWindows } from '@shared/usage-limits'
 import { sql, type SQL } from 'drizzle-orm'
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -348,5 +349,89 @@ export const orgUsageLimit = pgTable(
     unique('org_usage_limit_member_unique').on(table.orgId, table.membershipId),
     unique('org_usage_limit_local_unique').on(table.orgId, table.localGroupId),
     unique('org_usage_limit_scim_unique').on(table.orgId, table.identityConnectionId, table.scimGroupId),
+  ],
+)
+
+const quotaCentsRange = (column: SQL) => sql`${column} between 1 and ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`
+
+/**
+ * The public server creates one row per org on first boot, even when all limits are off.
+ * Rolling limits apply per account, in cents. A null limit disables that window. A null timestamp
+ * means the org has never reset that window.
+ */
+export const orgUsageQuota = pgTable(
+  'org_usage_quota',
+  {
+    orgId: text('org_id')
+      .primaryKey()
+      .references(() => organization.id),
+    anonymousFiveHourCents: bigint('anonymous_five_hour_cents', { mode: 'number' }),
+    anonymousSevenDayCents: bigint('anonymous_seven_day_cents', { mode: 'number' }),
+    registeredFiveHourCents: bigint('registered_five_hour_cents', { mode: 'number' }),
+    registeredSevenDayCents: bigint('registered_seven_day_cents', { mode: 'number' }),
+    fiveHourFrom: timestamp('five_hour_from', { withTimezone: true }),
+    sevenDayFrom: timestamp('seven_day_from', { withTimezone: true }),
+    monthFrom: timestamp('month_from', { withTimezone: true }),
+  },
+  (table) => [
+    check('org_usage_quota_anonymous_five_hour_range', quotaCentsRange(sql`${table.anonymousFiveHourCents}`)),
+    check('org_usage_quota_anonymous_seven_day_range', quotaCentsRange(sql`${table.anonymousSevenDayCents}`)),
+    check('org_usage_quota_registered_five_hour_range', quotaCentsRange(sql`${table.registeredFiveHourCents}`)),
+    check('org_usage_quota_registered_seven_day_range', quotaCentsRange(sql`${table.registeredSevenDayCents}`)),
+  ],
+)
+
+/** Only spend strictly after a member's reset counts toward that window. The first reset creates the row. */
+export const orgMemberQuota = pgTable('org_member_quota', {
+  membershipId: text('membership_id')
+    .primaryKey()
+    .references(() => orgMembership.id, { onDelete: 'cascade' }),
+  fiveHourFrom: timestamp('five_hour_from', { withTimezone: true }),
+  sevenDayFrom: timestamp('seven_day_from', { withTimezone: true }),
+  monthFrom: timestamp('month_from', { withTimezone: true }),
+})
+
+/**
+ * Each request names the window whose limit the member reached. It stays pending until an admin
+ * raises the monthly limit, resets the rolling window or dismisses the request. We keep resolved rows.
+ */
+export const orgUsageRequest = pgTable(
+  'org_usage_request',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id),
+    membershipId: text('membership_id')
+      .notNull()
+      .references(() => orgMembership.id, { onDelete: 'cascade' }),
+    window: text('window', { enum: usageWindows }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: text('resolved_by').references(() => user.id, { onDelete: 'set null' }),
+    resolution: text('resolution', { enum: usageRequestResolutions }),
+    raisedToCents: bigint('raised_to_cents', { mode: 'number' }),
+  },
+  (table) => [
+    check(
+      'org_usage_request_window',
+      sql`${table.window} in (${sql.raw(usageWindows.map((window) => `'${window}'`).join(', '))})`,
+    ),
+    check(
+      'org_usage_request_resolution',
+      sql`(${table.resolvedAt} is null and ${table.resolution} is null and ${table.resolvedBy} is null and ${table.raisedToCents} is null) or (${table.resolvedAt} is not null and ${table.resolution} is not null and (${table.raisedToCents} is not null) = (${table.resolution} = 'raise'))`,
+    ),
+    check(
+      'org_usage_request_resolution_values',
+      sql`${table.resolution} in (${sql.raw(usageRequestResolutions.map((resolution) => `'${resolution}'`).join(', '))})`,
+    ),
+    check('org_usage_request_raised_range', quotaCentsRange(sql`${table.raisedToCents}`)),
+    uniqueIndex('org_usage_request_one_pending')
+      .on(table.orgId, table.membershipId)
+      .where(sql`${table.resolvedAt} is null`),
+    index('org_usage_request_pending_idx')
+      .on(table.orgId, table.createdAt, table.id)
+      .where(sql`${table.resolvedAt} is null`),
+    index('org_usage_request_membership_idx').on(table.membershipId),
   ],
 )

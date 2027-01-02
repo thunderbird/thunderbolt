@@ -229,6 +229,14 @@ describe('SidebarFooter', () => {
       await openMenu(createMockHttpClient({ usage: null }))
 
       expect(screen.queryByText('Your usage')).toBeNull()
+      expect(screen.queryByText('Ask for more')).toBeNull()
+    })
+
+    it('offers a request in the mobile account drawer at the limit', async () => {
+      forceMobileViewport()
+      await openMenu(createMockHttpClient({ usage: { ...usage, month: 1 }, status: 'available' }))
+      await act(async () => getClock().tickAsync(50))
+      expect(screen.getByRole('button', { name: 'Ask for more' })).toBeInTheDocument()
     })
 
     it('shows nothing when no limit applies', async () => {
@@ -276,6 +284,7 @@ describe('SidebarFooter', () => {
       await act(async () => getClock().tickAsync(50))
 
       expect(paths).not.toContain('/org/usage')
+      expect(paths).not.toContain('/org/usage-request')
     })
   })
 

@@ -13,6 +13,11 @@ describe('getAuditActionLabel', () => {
     }
   })
 
+  it('labels each quota change separately', () => {
+    const labels = ['usage_quota.updated', 'usage_quota.reset', 'usage_request.resolved'].map(getAuditActionLabel)
+    expect(labels).not.toContain(null)
+    expect(new Set(labels).size).toBe(3)
+  })
   it('labels the waitlist approval and removal', () => {
     expect(getAuditActionLabel('waitlist.approved')).toBe(auditActionLabels['waitlist.approved'])
     expect(getAuditActionLabel('waitlist.removed')).toBe(auditActionLabels['waitlist.removed'])

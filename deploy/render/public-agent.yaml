@@ -3,7 +3,7 @@
 # because anonymous sessions never sync.
 #
 # Nothing about a particular agent purpose lives here. Per-deployment values
-# (hostnames, keys, the agent's prompt and identity, quotas) are `sync: false`,
+# (hostnames, keys, the agent's prompt and identity) are `sync: false`,
 # so Render asks for them once when the Blueprint is created and never
 # overwrites them afterwards. Custom domains are added in the dashboard for the
 # same reason. Once they are attached, disable each service's onrender.com
@@ -89,10 +89,10 @@ services:
     # The open liveness route. /v1/health/* is gated on MONITORING_TOKEN, which a
     # Render health check can't send.
     healthCheckPath: /v1/health
-    # One instance running one process. The spending limit works across
-    # instances, because each run's hold is stored in the database. The
-    # one-run-per-visitor check is per process, though. With more instances, a
-    # visitor whose limit fits two holds can run two replies at once.
+    # Each process allows one reply at a time per visitor. All processes
+    # share spending limits through the database. New installs start with
+    # these limits off. Set a provider cap or configure anonymous limits
+    # before opening access. See docs/self-hosting/public-agent.md.
     numInstances: 1
     envVars:
       - key: BUN_VERSION
@@ -178,10 +178,6 @@ services:
       # Operator branding, also set per deployment. BRANDING is the JSON object
       # from docs/self-hosting/configuration.md#branding, pasted as is.
       - key: BRANDING
-        sync: false
-      - key: INFERENCE_QUOTA_ANONYMOUS_5H_CENTS
-        sync: false
-      - key: INFERENCE_QUOTA_ANONYMOUS_7D_CENTS
         sync: false
       # Captcha on anonymous sign-in. Set both or neither: CAPTCHA_PROVIDER=altcha
       # here and VITE_CAPTCHA_PROVIDER=altcha on the static site, or the API

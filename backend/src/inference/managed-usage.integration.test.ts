@@ -3,9 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createAuth } from '@/auth/auth'
+import { createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createApp } from '@/index'
 import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
-import { clearSettingsCache, getSettings } from '@/config/settings'
+import { createTestSettings } from '@/test-utils/settings'
+import { setUsageQuotas } from '@/test-utils/usage-quotas'
+import { clearSettingsCache } from '@/config/settings'
 import { session as sessionTable, user as userTable } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { createInferenceRoutes } from '@/inference/routes'
@@ -109,7 +112,7 @@ const createOpenAiSse = (id: string, model: string, counts: TokenCounts): string
     .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
     .join('') + 'data: [DONE]\n\n'
 
-it('preserves one anonymous web-session quota across direct and confidential transports', async () => {
+it('preserves one anonymous web-session quota across direct, confidential and hosted transports', async () => {
   const { client, db: database } = await getSharedIsolatedTestDb()
   const suffix = crypto.randomUUID()
   const userId = `managed-usage-user-${suffix}`
@@ -123,14 +126,10 @@ it('preserves one anonymous web-session quota across direct and confidential tra
   const glmResponseBytes = Uint8Array.from([255, 238, 221, 204, 187, 170, 153, 136, 119, 102, 85, 68, 51, 34, 17, 0])
   const originalEnvironment = {
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
-    INFERENCE_QUOTA_ANONYMOUS_5H_CENTS: process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS,
-    INFERENCE_QUOTA_ANONYMOUS_7D_CENTS: process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS,
     POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
   }
 
   process.env.BETTER_AUTH_SECRET = betterAuthSecret
-  process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS = '10'
-  process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS = '60'
   delete process.env.POSTHOG_API_KEY
   clearSettingsCache()
 
@@ -212,12 +211,20 @@ it('preserves one anonymous web-session quota across direct and confidential tra
         { preconnect: () => undefined },
       )
 
-      const settings = getSettings()
-      expect(settings.inferenceQuotaAnonymousFiveHourCents).toBe(10)
-      expect(settings.inferenceQuotaAnonymousSevenDayCents).toBe(60)
+      await setUsageQuotas(database, { anonymousFiveHourCents: 10, anonymousSevenDayCents: 60 })
       await seedManagedModels(database)
       const auth = createAuth(database)
+      const deploymentConnections = connectionsFrom({ anthropic: { key: 'managed-usage-anthropic-fixture-key' } })
       const app = new Elysia({ prefix: '/v1' })
+        .use(
+          createHostedAgentRoutes({
+            auth,
+            database,
+            deploymentConnections,
+            fetchFn: fetchFixture,
+            settings: createTestSettings({ agentEnabled: true, agentModel: 'claude-opus-5-5' }),
+          }),
+        )
         .use(
           createTinfoilRoutes({
             auth,
@@ -233,7 +240,7 @@ it('preserves one anonymous web-session quota across direct and confidential tra
             database,
             fetchFn: fetchFixture,
             isPostHogConfiguredFn: () => false,
-            deploymentConnections: connectionsFrom({ anthropic: { key: 'managed-usage-anthropic-fixture-key' } }),
+            deploymentConnections,
           }),
         )
       const authenticatedJsonHeaders = {
@@ -318,6 +325,19 @@ it('preserves one anonymous web-session quota across direct and confidential tra
       expect(await fourthResponse.json()).toEqual({
         error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: '5h' },
       })
+      const hosted = await app.handle(
+        new Request('http://localhost/v1/agent/chat', {
+          method: 'POST',
+          headers: authenticatedJsonHeaders,
+          body: JSON.stringify({
+            id: 'chat-1',
+            trigger: 'submit-message',
+            messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }],
+          }),
+        }),
+      )
+      expect(hosted.status).toBe(429)
+      expect(await hosted.json()).toEqual({ error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: '5h' } })
       expect(providerCalls).toHaveLength(3)
 
       const [{ recordedAt: databaseFinishedAt }] = (
@@ -441,6 +461,7 @@ it('preserves one anonymous web-session quota across direct and confidential tra
       await database.delete(userTable).where(inArray(userTable.id, [userId, otherUserId]))
     }
   } finally {
+    await setUsageQuotas(database, { anonymousFiveHourCents: null, anonymousSevenDayCents: null })
     for (const [name, value] of Object.entries(originalEnvironment)) {
       if (value === undefined) {
         delete process.env[name]
@@ -457,15 +478,8 @@ it('refuses, over HTTP through the full app, a concurrent request whose hold wou
   const suffix = crypto.randomUUID()
   const userId = `quota-race-user-${suffix}`
   const sessionToken = `quota-race-session-${suffix}`
-  const environmentKeys = [
-    'INFERENCE_QUOTA_ANONYMOUS_5H_CENTS',
-    'INFERENCE_QUOTA_ANONYMOUS_7D_CENTS',
-    'POSTHOG_API_KEY',
-    'RATE_LIMIT_ENABLED',
-  ] as const
+  const environmentKeys = ['POSTHOG_API_KEY', 'RATE_LIMIT_ENABLED'] as const
   const originalEnvironment = Object.fromEntries(environmentKeys.map((key) => [key, process.env[key]]))
-  process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS = '10'
-  process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS = '60'
   process.env.RATE_LIMIT_ENABLED = 'true'
   delete process.env.POSTHOG_API_KEY
   clearSettingsCache()
@@ -496,6 +510,7 @@ it('refuses, over HTTP through the full app, a concurrent request whose hold wou
   })
 
   try {
+    await setUsageQuotas(database, { anonymousFiveHourCents: 10, anonymousSevenDayCents: 60 })
     const now = new Date()
     await database.insert(userTable).values({
       id: userId,
@@ -563,6 +578,7 @@ it('refuses, over HTTP through the full app, a concurrent request whose hold wou
     providerGate.resolve()
     await app.stop()
     await database.delete(userTable).where(eq(userTable.id, userId))
+    await setUsageQuotas(database, { anonymousFiveHourCents: null, anonymousSevenDayCents: null })
     for (const [name, value] of Object.entries(originalEnvironment)) {
       if (value === undefined) {
         delete process.env[name]

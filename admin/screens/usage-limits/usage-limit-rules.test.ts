@@ -7,6 +7,11 @@ import { usageLimitMaxCents } from '@shared/usage-limits'
 import { highestGroupLimit, memberLimitCents, parseDollarsToCents } from './usage-limit-rules'
 
 describe('parseDollarsToCents', () => {
+  it('accepts exact rolling amounts beyond the monthly maximum, up to the safe integer boundary', () => {
+    expect(parseDollarsToCents('90071992547409,91', Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER)
+    expect(parseDollarsToCents('90071992547409.92', Number.MAX_SAFE_INTEGER)).toBeNull()
+    expect(parseDollarsToCents('90071992547409.91')).toBeNull()
+  })
   it('reads whole dollars and up to two decimals as cents', () => {
     expect(parseDollarsToCents('150')).toBe(15000)
     expect(parseDollarsToCents(' 150.5 ')).toBe(15050)

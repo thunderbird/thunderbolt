@@ -112,14 +112,9 @@ Without them, the four entries still appear in the model list but every request 
 
 ### Are there usage limits on system-managed models?
 
-Yes. Two rolling spend windows apply per user, with these defaults.
+Your admin can set separate limits for the last 5 hours and the last 7 days. A monthly limit can also apply to members. Usage on your own provider key is outside these limits.
 
-| Window  | Anonymous session | Signed-in account |
-| ------- | ----------------- | ----------------- |
-| 5 hours | 10 cents ($0.10)  | 1500 cents ($15)  |
-| 7 days  | 60 cents ($0.60)  | 7500 cents ($75)  |
-
-Override them with `INFERENCE_QUOTA_ANONYMOUS_5H_CENTS`, `INFERENCE_QUOTA_ANONYMOUS_7D_CENTS`, `INFERENCE_QUOTA_REGISTERED_5H_CENTS`, and `INFERENCE_QUOTA_REGISTERED_7D_CENTS`. Usage against your own provider key is not metered or capped by Thunderbolt.
+If you're a signed-in member and reach a limit, select **Ask for more** in chat. When your admin shows usage, you can also ask from **Your usage** in the account menu. You can have one open request at a time. Anonymous visitors can't submit requests. See [Usage limits](./admin/organization-resources.md#usage-limits).
 
 ### Are user API keys visible to the server?
 

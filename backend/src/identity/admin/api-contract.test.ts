@@ -16,6 +16,12 @@ import type {
 } from '@/db/schema'
 import type { getUsageReport, getUsageTotals, listUsageEvents, listUsageMembers } from '@/inference/admin-usage'
 import type { listUsageLimits, setMemberUsageLimitsBody, setUsageLimitBody } from '@/inference/admin-usage-limits'
+import type {
+  requireUsageQuotaSettings,
+  resetUsageQuotaBody,
+  usageQuotaPatchBody,
+} from '@/inference/admin-usage-quotas'
+import type { listUsageRequests, resolveUsageRequestBody } from '@/inference/admin-usage-requests'
 import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
 import type {
   connectionAgentGrantsQuerySchema,
@@ -82,7 +88,7 @@ import type {
   UpdateOrgModelBody,
 } from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
-import type { MemberUsageResponse } from '@shared/usage-limits'
+import type { MemberUsageResponse, UsageRequestStatus } from '@shared/usage-limits'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
@@ -121,13 +127,16 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
 const contract = <T extends true>() => true as T
 
-type Resolved<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>
+type Resolved<F> = F extends (...args: never[]) => infer Result ? Awaited<Result> : never
 
 /** What `GET /org/resources` answers with, read from the route's own type. */
 type MemberResourcesReply = ReturnType<
   typeof createOrgMemberRoutes
 >['~Routes']['org']['resources']['get']['response'][200]
 type MemberUsageReply = ReturnType<typeof createOrgMemberRoutes>['~Routes']['org']['usage']['get']['response'][200]
+type RequestStatusReply = ReturnType<
+  typeof createOrgMemberRoutes
+>['~Routes']['org']['usage-request']['get']['response'][200]
 
 /**
  * The admin services' responses against `shared/admin-api.ts`. The assertions are types: a drift on
@@ -181,6 +190,12 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof setUsageLimitBody>, Api.SetUsageLimitBody>>(),
       contract<Same<Static<typeof setMemberUsageLimitsBody>, Api.SetMemberUsageLimitsBody>>(),
       contract<Same<MemberUsageReply, MemberUsageResponse>>(),
+      contract<Same<Resolved<typeof requireUsageQuotaSettings>, Api.UsageQuotaSettings>>(),
+      contract<Same<Static<typeof usageQuotaPatchBody>, Partial<Api.UsageQuotaSettings>>>(),
+      contract<Same<Static<typeof resetUsageQuotaBody>, Api.ResetUsageQuotaBody>>(),
+      contract<Same<Wire<Resolved<typeof listUsageRequests>>, Api.Page<Api.UsageRequest>>>(),
+      contract<Same<Static<typeof resolveUsageRequestBody>, Api.ResolveUsageRequestBody>>(),
+      contract<Same<RequestStatusReply, UsageRequestStatus>>(),
       // Admin pass and admin API keys
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
       contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),

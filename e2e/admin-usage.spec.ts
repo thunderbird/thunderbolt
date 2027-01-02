@@ -392,15 +392,15 @@ test("a group's limit set in its panel reaches a member without their own, and L
   expect(pageErrors).toEqual([])
 })
 
-test('a member at their monthly limit gets the limit message for a new agent or managed model turn, once', async ({
-  page,
-  adminApi,
-  memberPage,
-}) => {
-  const pageErrors = collectPageErrors(page)
+/** Start with a new member and set their monthly limit below the cost of their first turn. */
+const reachMonthlyLimit = async (
+  page: Page,
+  adminApi: AdminApiRequest,
+  memberPage: Parameters<typeof memberInNewGroup>[0],
+) => {
   const member = await memberInNewGroup(memberPage, adminApi)
   const memberErrors = collectPageErrors(member.page)
-  const { userId } = await adminApi.findMember(member.email)
+  const { userId, name } = await adminApi.findMember(member.email)
   limitedMembers.push(userId)
   // Priced so one turn (3725 input and 29 output tokens) costs about 3.8 cents, past the smallest limit of 1 cent.
   const agent = await adminApi.request<AdminOrgAgent>('POST', 'admin/org-agents', {
@@ -423,6 +423,16 @@ test('a member at their monthly limit gets the limit message for a new agent or 
   await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $0.01 per month`)
   await page.getByText(member.email, { exact: true }).first().click()
   await expect(panel(page).getByText('Limit reached', { exact: true })).toBeVisible()
+  return { member, userId, name: name || member.email, agent, memberErrors }
+}
+
+test('a member at their monthly limit gets the limit message for a new agent or managed model turn, once', async ({
+  page,
+  adminApi,
+  memberPage,
+}) => {
+  const pageErrors = collectPageErrors(page)
+  const { member, memberErrors, agent } = await reachMonthlyLimit(page, adminApi, memberPage)
 
   const turnRequests: string[] = []
   member.page.on('request', (request) => {
@@ -453,3 +463,94 @@ test('a member at their monthly limit gets the limit message for a new agent or 
   expect(memberErrors).toEqual([])
   expect(pageErrors).toEqual([])
 })
+
+for (const entry of ['member panel', 'usage page']) {
+  test(`an admin cancels then confirms a monthly reset from the ${entry}`, async ({ page, adminApi, memberPage }) => {
+    const pageErrors = collectPageErrors(page)
+    const { member, userId, name, agent, memberErrors } = await reachMonthlyLimit(page, adminApi, memberPage)
+    const spent = await monthToDate(adminApi, userId)
+    if (entry === 'usage page') {
+      await page.goto(`/admin/usage?userId=${userId}`)
+    }
+    const scope = entry === 'usage page' ? page : panel(page)
+    const meter = scope.getByRole('progressbar', { name: 'Monthly limit used' })
+    const reset = scope.getByRole('button', { name: 'Reset quota', exact: true })
+    const dialog = page.getByRole('alertdialog', { name: `Reset quota for ${name}?` })
+    const confirm = dialog.getByRole('button', { name: 'Reset quota' })
+    await expect(meter).toHaveAttribute('aria-valuenow', '100')
+    await reset.click()
+    await expect(confirm).toBeDisabled()
+    await dialog.getByRole('radio', { name: 'This month' }).check()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(meter).toHaveAttribute('aria-valuenow', '100')
+    await reset.click()
+    await expect(confirm).toBeDisabled()
+    await dialog.getByRole('radio', { name: 'This month' }).check()
+    await confirm.click()
+    await expect(dialog).toBeHidden()
+    await expect(scope.getByText('Counted toward monthly limit')).toBeVisible()
+    await expect(meter).toHaveAttribute('aria-valuenow', '0')
+    expect(await monthToDate(adminApi, userId)).toBe(spent)
+
+    await pickAgent(member.page, agent.name)
+    await sendChatPrompt(member.page, 'Hello after the reset.')
+    await expect(member.page.getByText(fakeAgentReply, { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => monthToDate(adminApi, userId)).toBeGreaterThan(spent)
+    await page.goto(`/admin/audit-log?targetType=user&targetId=${userId}`)
+    await expect(page.getByRole('listitem').filter({ hasText: 'Usage quota reset' }).first()).toBeVisible()
+    expect(memberErrors).toEqual([])
+    expect(pageErrors).toEqual([])
+  })
+}
+
+for (const action of ['Raise limit', 'Dismiss request']) {
+  test(`a member asks for more in chat while meters are hidden and an admin selects ${action}`, async ({
+    page,
+    adminApi,
+    memberPage,
+  }) => {
+    const pageErrors = collectPageErrors(page)
+    const { member, userId, name, memberErrors } = await reachMonthlyLimit(page, adminApi, memberPage)
+    expect(await adminApi.request('GET', 'admin/policies')).toMatchObject({ member_usage_visible: false })
+    await pickManagedModel(member.page)
+    await sendChatPrompt(member.page, 'Hello at the limit.')
+    await expect(member.page.getByText(monthlyLimitMessage)).toBeVisible()
+    await member.page.getByRole('button', { name: 'Ask for more' }).click()
+    await expect(member.page.getByText('Request sent', { exact: true })).toBeVisible()
+
+    await page.goto('/admin/usage?tab=limits')
+    const review = page
+      .getByRole('list', { name: 'Usage requests' })
+      .getByRole('listitem')
+      .filter({ hasText: member.email })
+      .getByRole('button', { name: `Review request from ${name}`, exact: true })
+    await review.click()
+    const dialog = page.getByRole('dialog', { name: `Usage request from ${name}` })
+    await expect(dialog.getByRole('progressbar', { name: 'Monthly limit used' })).toHaveAttribute(
+      'aria-valuenow',
+      '100',
+    )
+    if (action === 'Raise limit') {
+      await dialog.getByRole('textbox', { name: 'New limit in dollars' }).fill('5')
+    }
+    await dialog.getByRole('button', { name: action }).click()
+    await expect(dialog).toBeHidden()
+    await expect(review).toBeHidden()
+    await expect(
+      page.getByText(action === 'Raise limit' ? 'Limit raised.' : 'Request dismissed.', { exact: true }),
+    ).toBeVisible()
+    await pickManagedModel(member.page)
+    await sendChatPrompt(member.page, 'Hello after review.')
+    if (action === 'Raise limit') {
+      await expect(member.page.getByText(fakeProviderReply, { exact: true })).toBeVisible({ timeout: 30_000 })
+    } else {
+      await expect(member.page.getByText(monthlyLimitMessage)).toBeVisible()
+      await expect(member.page.getByRole('button', { name: 'Ask for more' })).toBeVisible()
+    }
+    await page.goto(`/admin/audit-log?targetType=user&targetId=${userId}`)
+    await expect(page.getByRole('listitem').filter({ hasText: 'Usage request resolved' }).first()).toBeVisible()
+    expect(memberErrors).toEqual([])
+    expect(pageErrors).toEqual([])
+  })
+}

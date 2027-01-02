@@ -189,6 +189,21 @@ msgid "Sign In"
 msgstr "Se connecter"
 
 #. js-lingui-explicit-id
+#: src/emails/usage-request.tsx
+msgid "Request for more usage in {appName}"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/emails/usage-request.tsx
+msgid "{email} has asked for more usage. Review their usage before you decide on the request."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/emails/usage-request.tsx
+msgid "Review usage requests"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/emails/waitlist-joined.tsx
 #: src/emails/waitlist-not-ready.tsx
 msgid "You're on the {appName} waitlist!"
@@ -230,3 +245,13 @@ msgstr "Vous êtes déjà sur la liste d'attente !"
 #: src/emails/waitlist-reminder.tsx
 msgid "Good news — you're already on the {appName} waitlist. No need to sign up again! We're working hard to get you access as soon as possible. We'll send you an email when it's your turn to join."
 msgstr "Bonne nouvelle — vous êtes déjà sur la liste d'attente {appName}. Pas besoin de vous inscrire à nouveau ! Nous faisons tout notre possible pour vous donner accès dès que possible. Nous vous enverrons un e-mail lorsque ce sera votre tour."
+
+#. js-lingui-explicit-id
+#: src/emails/usage-request.tsx
+#~ msgid "Request for a higher usage limit in {appName}"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/emails/usage-request.tsx
+#~ msgid "{email} has asked for a higher usage limit. Review their usage before you raise the limit or dismiss the request."
+#~ msgstr ""

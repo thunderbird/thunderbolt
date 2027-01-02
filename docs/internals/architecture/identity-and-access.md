@@ -379,6 +379,10 @@ screens do.
   same window while new turns settle. A cursor longer than 1,024 characters fails the shared query
   schema with a 422; a shorter one that isn't ours is a 400 `INVALID_CURSOR`. A
   `userId` outside the org returns nothing. Cost is nano-USD as text.
+- **Usage controls.** Admin keys and passes can edit rolling limits and list requests. Only a pass
+  can reset quotas or resolve requests. The audit log records `usage_quota.updated`,
+  `usage_quota.reset` and `usage_request.resolved`. A reset through review records both actions.
+  A monthly raise also records `usage_limit.updated`.
 - **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains
   and connections are per-org configuration and come back whole.
 - **A connection's detail** (`GET /v1/admin/connections/:id`) adds its SSO settings (never the client secret or the certificate),
@@ -392,7 +396,7 @@ screens do.
   expiry (`API_KEY_DEFAULT_EXPIRES_IN`), which nothing can change. Only the admin server's Better
   Auth instance declares that configuration, so on the public server an admin key is no session and
   its `/api-key/*` routes can't list, read, update or delete it, by the key or by its owner's
-  session. Issuing needs a pass, as do granting a role, changing a member's email, permanently deleting a member and creating a SCIM connection or credential (a key
+  session. Issuing needs a pass, as do granting a role, changing a member's email, resetting quotas, resolving usage requests, permanently deleting a member and creating a SCIM connection or credential (a key
   gets `403 PASS_REQUIRED`), so a leaked key can't mint the keys, admins, mailboxes that sign in as a member or SCIM tokens that would
   outlive its own revocation, or delete members for good. Issuing and revoking each commit with their event, `admin_api_key.issued` and
   `admin_api_key.revoked`. There is no screen for them yet.
@@ -475,7 +479,7 @@ What this protects, stated honestly:
   nothing, mints no personal key and can't extend its own life. It can still do what the other admin
   routes allow, such as blocking a member or creating an SSO connection, so a responder revokes the
   key and then reviews the audit log for what it did. Revoking it ends the key's own access and nothing it could not create: it can't grant a role,
-  change a member's email, issue a key or create SCIM credentials.
+  change a member's email, reset quotas, resolve usage requests, issue a key or create SCIM credentials.
 - **Secrets at rest.** `sso_provider.oidc_config` is sealed whole (client id, client secret and
   endpoints) by the `encryptedText` column codec, with the same ML-KEM-768 and AES-256-GCM envelope as
   org keys ([org-resources.md](org-resources.md#secrets)), so the SSO plugin reads plaintext and the

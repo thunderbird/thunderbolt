@@ -36,6 +36,8 @@ type ConfirmActionDialogProps = {
   onCancel: () => void
   /** Extra content between the description and the buttons, such as an optional reason field. */
   children?: ReactNode
+  /** Where the mobile sheet renders, for a caller inside another modal dialog whose focus trap it must join. */
+  portalContainer?: HTMLElement
 }
 
 /**
@@ -56,6 +58,7 @@ export const ConfirmActionDialog = ({
   onConfirm,
   onCancel,
   children,
+  portalContainer,
 }: ConfirmActionDialogProps) => {
   const { t } = useLingui()
   const { isMobile } = useIsMobile()
@@ -77,6 +80,7 @@ export const ConfirmActionDialog = ({
         title={title}
         description={description}
         role="alertdialog"
+        portalContainer={portalContainer}
       >
         {children}
         <MobileActionSheetFooter>

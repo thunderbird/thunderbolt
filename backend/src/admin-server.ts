@@ -15,6 +15,8 @@ import { createAuditRequestContext } from '@/identity/audit/request-context'
 import { createAuditRoutes } from '@/identity/audit/routes'
 import { createUsageAdminRoutes } from '@/inference/admin-usage'
 import { createUsageLimitAdminRoutes } from '@/inference/admin-usage-limits'
+import { createUsageQuotaAdminRoutes } from '@/inference/admin-usage-quotas'
+import { createUsageRequestAdminRoutes } from '@/inference/admin-usage-requests'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
 import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
@@ -25,6 +27,7 @@ import { Elysia } from 'elysia'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Logger } from 'pino'
+import { z } from 'zod'
 
 type AdminAppDeps = {
   database: typeof DbType
@@ -68,6 +71,8 @@ export const createAdminApp = async ({ database, logger, settings = getSettings(
     .use(createAuditRoutes(auth, database))
     .use(createUsageAdminRoutes(auth, database))
     .use(createUsageLimitAdminRoutes(auth, database))
+    .use(createUsageQuotaAdminRoutes(auth, database))
+    .use(createUsageRequestAdminRoutes(auth, database))
     .use(createIdentityAdminRoutes(auth, database))
     .use(createOrgAdminRoutes(auth, database, upstream))
 }
@@ -81,18 +86,7 @@ export const latestMigrationTime = async () => {
   return Math.max(...journal.entries.map((entry) => entry.when))
 }
 
-/** Postgres's undefined_table and invalid_schema_name, which PGlite reports alike. */
-const missingRelationCodes = new Set(['42P01', '3F000'])
-
-/** Whether `error`, or the driver error Drizzle wraps in it, says a table or schema doesn't exist. */
-const isMissingRelation = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  if (typeof code === 'string' && missingRelationCodes.has(code)) {
-    return true
-  }
-  const cause = (error as { cause?: unknown } | null)?.cause
-  return cause !== undefined && cause !== error && isMissingRelation(cause)
-}
+const databaseFailure = z.object({ code: z.string().optional(), cause: z.unknown().optional() })
 
 /**
  * Whether the migration generated at `latestMigrationTime` has been applied. A database without the
@@ -107,8 +101,19 @@ export const isSchemaCurrent = async (database: Pick<typeof DbType, 'execute'>, 
     )
     return resultRows(result).length > 0
   } catch (error) {
-    if (isMissingRelation(error)) {
-      return false
+    // Drizzle wraps the driver's undefined_table or invalid_schema_name error in a query error.
+    for (let cause = error; cause; ) {
+      const failure = databaseFailure.safeParse(cause)
+      if (!failure.success) {
+        break
+      }
+      if (failure.data.code === '42P01' || failure.data.code === '3F000') {
+        return false
+      }
+      if (failure.data.cause === cause) {
+        break
+      }
+      cause = failure.data.cause
     }
     throw error
   }
@@ -119,7 +124,7 @@ type SchemaWait = {
   latestMigrationTime: number
   pollMs?: number
   timeoutMs?: number
-  sleep?: (ms: number) => Promise<unknown>
+  sleep?: (ms: number) => Promise<void>
   now?: () => number
 }
 

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { usageLimitPercent, usageLimitRatio, usageLimitWarningRatio } from '@shared/usage-limits'
 
 /** The limit a meter measures: a rolling window, or the UTC month. */
-type UsageLimitPeriod = 'fiveHour' | 'sevenDay' | 'month'
+type UsageLimitPeriod = 'fiveHour' | 'sevenDay' | 'month' | 'countedMonth'
 
 type UsageLimitMeterProps = {
   /** Spend in the period, in nano-dollars. */
@@ -27,11 +27,11 @@ type MeterLineProps = { title?: ReactNode; amount: ReactNode; status: ReactNode;
 
 /** The amount and its status, spread apart; with a title they sit together on the right of it. */
 const MeterLine = ({ title, amount, status, className }: MeterLineProps) => (
-  <div className={cn('flex items-center justify-between gap-2', className)}>
+  <div className={cn('flex flex-wrap items-center justify-between gap-2', className)}>
     {title ? (
       <>
         <span>{title}</span>
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {amount}
           {status}
         </span>
@@ -52,6 +52,7 @@ export const UsageLimitMeter = ({ spentNanoUsd, limitCents, period, className }:
   const labels = {
     fiveHour: { title: t`Last 5 hours`, bar: t`5-hour limit used` },
     sevenDay: { title: t`Last 7 days`, bar: t`7-day limit used` },
+    countedMonth: { title: t`Counted toward monthly limit`, bar: t`Monthly limit used` },
     month: { title: t`This month`, bar: t`Monthly limit used` },
   }
   const title = period && labels[period].title

@@ -12,11 +12,15 @@ import { createSSEStreamFromCompletion, invokeObserverSafely } from '@/utils/str
 import { elapsedMs } from '@/utils/timing'
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
 import type Anthropic from '@anthropic-ai/sdk'
-import type { MessageCreateParamsStreaming } from '@anthropic-ai/sdk/resources/messages'
+import type { MessageCreateParamsStreaming, RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
 import type { OpenAI as PostHogOpenAI } from '@posthog/ai'
 import { Elysia, type AnyElysia, type Context } from 'elysia'
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai'
-import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions'
+import type {
+  ChatCompletionChunk,
+  ChatCompletionCreateParamsStreaming,
+  ChatCompletionMessageParam,
+} from 'openai/resources/chat/completions'
 import { z } from 'zod'
 import type { PostHog } from 'posthog-node'
 import {
@@ -94,10 +98,10 @@ const anthropicMessagesRequestSchema = z.object({
 type OutputLimitField = 'max_completion_tokens' | 'max_tokens'
 
 /** The output limit an OpenAI-wire request asks for, and the field it used; null when it sets none. */
-const requestedOutputLimit = (body: Partial<Record<OutputLimitField, unknown>>) => {
+const requestedOutputLimit = (body: Pick<ChatCompletionCreateParamsStreaming, OutputLimitField>) => {
   for (const field of ['max_completion_tokens', 'max_tokens'] as const) {
     const tokens = body[field]
-    if (typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0) {
+    if (tokens != null && Number.isInteger(tokens) && tokens > 0) {
       return { field, tokens }
     }
   }
@@ -144,7 +148,7 @@ type DirectAdmission = {
 type EventStream<Event> = AsyncIterable<Event> & { controller: AbortController }
 
 /** Text a stream event carries, from either wire: message text, tool-call arguments and thinking. */
-const streamedText = (event: unknown): string => {
+const streamedText = (event: RawMessageStreamEvent | ChatCompletionChunk): string => {
   const { choices, delta } = event as {
     choices?: { delta?: { content?: string | null; tool_calls?: { function?: { arguments?: string } }[] } }[]
     delta?: { text?: string; partial_json?: string; thinking?: string }
@@ -213,19 +217,16 @@ const createLatencyRecorder = ({
 }
 
 /** Merge middleware headers into a raw streaming response. */
-export const streamingResponseHeaders = (headers: object): Record<string, string> => {
-  const responseHeaders: Record<string, string> = {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-  }
-  for (const [key, value] of Object.entries(headers)) {
-    if (value != null) {
-      responseHeaders[key] = String(value)
-    }
-  }
-  return responseHeaders
-}
+export const streamingResponseHeaders = (headers: Context['set']['headers']) => ({
+  'Content-Type': 'text/event-stream',
+  'Cache-Control': 'no-cache',
+  Connection: 'keep-alive',
+  ...Object.fromEntries(
+    Object.entries(headers)
+      .filter(([, value]) => value != null)
+      .map(([key, value]) => [key, String(value)]),
+  ),
+})
 
 /**
  * How long a direct provider call may run, even after the client leaves. The fetch idle timeout ends a silent
@@ -323,7 +324,6 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
     const { provider, model: internalName } = identity
     const admission = await admitManagedRequest({
       database,
-      settings,
       identity,
       user,
       usageLimits: { auth, database },
@@ -343,7 +343,10 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       telemetry: createUsageTelemetry({ eventId, logger, model: internalName, provider, route, transport: 'direct' }),
     })
     if (!memberSignal) {
-      return { ...callbacks, observe: <Event>(events: EventStream<Event>) => events }
+      return {
+        ...callbacks,
+        observe: <Event extends RawMessageStreamEvent | ChatCompletionChunk>(events: EventStream<Event>) => events,
+      }
     }
     // The admin's provider bills what it generated, so a call the member cut is charged an estimate of what
     // streamed, and released only when nothing did. Usage that already settled the hold is left alone.
@@ -351,7 +354,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
     let streamed = ''
     return {
       ...callbacks,
-      observe: <Event>(events: EventStream<Event>) =>
+      observe: <Event extends RawMessageStreamEvent | ChatCompletionChunk>(events: EventStream<Event>) =>
         mapEvents(events, (event) => {
           delivered = true
           streamed += streamedText(event)

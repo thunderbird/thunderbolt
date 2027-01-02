@@ -66,6 +66,8 @@ export const adminQueryKeys = {
   usage: {
     /** The prefix of every usage read, limits included, so a limit change can invalidate them all at once. */
     all: ['admin', 'usage'] as const,
+    quotas: ['admin', 'usage', 'quotas'] as const,
+    requests: ['admin', 'usage', 'requests'] as const,
     events: (query: UsageQuery) => ['admin', 'usage', 'events', query] as const,
     totals: (query: UsageQuery) => ['admin', 'usage', 'totals', query] as const,
     report: (query: UsageQuery) => ['admin', 'usage', 'report', query] as const,

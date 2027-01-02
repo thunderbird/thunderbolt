@@ -557,7 +557,7 @@ the app drop that agent's sessions. The route ignores it.
   agent. A member at the limit gets a JSON-RPC error on the app's socket (code -32029, `data`
   `usageLimitRefusal` from [shared/usage-limits.ts](../../../shared/usage-limits.ts)) and the agent never
   sees the prompt. A lookup that throws answers that prompt with -32603. Neither closes the socket, and
-  a turn already running finishes. Spend is metered without being awaited, so the check can trail the
+  a turn already running finishes. A turn running during a monthly reset counts toward the fresh month. Spend is metered without being awaited, so the check can trail the
   last turn by one write. See [org-resources.md](org-resources.md#usage-limits).
 - **Logs:** a fixed event name and the error's class (`org_agent_dial_failed`,
   `org_agent_lookup_failed`, `org_agent_denial_record_failed`, `org_agent_usage_record_failed`,

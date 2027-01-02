@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Progress } from '@/components/ui/progress'
+import { UsageRequest } from '@/components/usage-request'
 import { useFormatters } from '@/i18n/use-formatters'
 import { cn } from '@/lib/utils'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -84,6 +85,7 @@ export const MemberUsageSummary = ({ usage }: MemberUsageSummaryProps) => {
         <RollingHint fiveHour={usage.fiveHour !== null} sevenDay={usage.sevenDay !== null} />{' '}
         {usage.month !== null && <Trans>The monthly limit resets on {resetDate}.</Trans>}
       </p>
+      <UsageRequest reached={windows.some(({ ratio }) => ratio !== null && ratio >= 1)} />
     </div>
   )
 }

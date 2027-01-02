@@ -91,10 +91,6 @@ const powersyncSettings: Settings = {
   altchaSecret: '',
   altchaDifficulty: 100_000,
   altchaTtlSecs: 600,
-  inferenceQuotaAnonymousFiveHourCents: 10,
-  inferenceQuotaAnonymousSevenDayCents: 60,
-  inferenceQuotaRegisteredFiveHourCents: 1500,
-  inferenceQuotaRegisteredSevenDayCents: 7500,
   swaggerEnabled: false,
   trustedProxy: '',
   samlEntryPoint: '',
@@ -1516,7 +1512,7 @@ describe('PowerSync API', () => {
       })
       await insertTrustedDevice('test-device-id', userId)
 
-      const upload = (data: Record<string, unknown>, ifAbsent?: boolean) =>
+      const upload = (data: { value: string }, ifAbsent?: boolean) =>
         app.handle(
           new Request('http://localhost/powersync/upload', {
             method: 'PUT',
@@ -1560,7 +1556,7 @@ describe('PowerSync API', () => {
       })
       await insertTrustedDevice('test-device-id', userId)
       await db.insert(modelsTable).values({ id: 'migration-model', userId, provider: 'custom' })
-      const upload = (connectionId: string, condition?: { provider: string }, extra: Record<string, unknown> = {}) =>
+      const upload = (connectionId: string, condition?: { provider: string }, extra: { name?: string } = {}) =>
         app.handle(
           new Request('http://localhost/powersync/upload', {
             method: 'PUT',
@@ -3071,7 +3067,7 @@ describe('PowerSync API — anonymous sync guard', () => {
   })
 
   it('GET /powersync/token Path 2 (Bearer only) — non-anonymous user → 200 (regression)', async () => {
-    const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db)) as unknown as Elysia
+    const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db))
 
     const { signedBearer, deviceId } = await seedRegularUser('path2-ok')
 
@@ -3090,7 +3086,7 @@ describe('PowerSync API — anonymous sync guard', () => {
   })
 
   it('GET /powersync/token — a blocked member gets 401 from both paths', async () => {
-    const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db)) as unknown as Elysia
+    const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db))
     const { userId, signedBearer, deviceId } = await seedRegularUser('blocked')
     await db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, userId))
 
@@ -3151,7 +3147,7 @@ describe('PowerSync API — anonymous sync guard', () => {
 
     /** `settings.value` is an encrypted column, and a PUT upserts cleanly. */
     const upload = async (suffix: string, schemeVersion: number, value: string) => {
-      const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db)) as unknown as Elysia
+      const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db))
       const { userId, signedBearer, deviceId } = await seedRegularUser(suffix)
       await seedV2Metadata(userId, schemeVersion)
 
@@ -3196,7 +3192,7 @@ describe('PowerSync API — anonymous sync guard', () => {
   })
 
   it('PUT /powersync/upload — non-anonymous user → 200 (regression)', async () => {
-    const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db)) as unknown as Elysia
+    const app = new Elysia().use(createPowerSyncRoutes(auth, powersyncSettings, db))
 
     const { signedBearer, deviceId } = await seedRegularUser('upload-ok')
 

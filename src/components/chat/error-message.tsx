@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { maxRetries } from '@/chats/chat-instance'
+import { UsageRequest } from '@/components/usage-request'
 import {
   type ChatErrorKind,
   getChatErrorKind,
@@ -25,7 +26,8 @@ import { AlertCircle, Loader2 } from 'lucide-react'
 import { memo } from 'react'
 
 const defaultChatErrorMessage = msg`Something went wrong. Please try again.`
-const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescriptor>> = {
+const causeSpecificErrorMessages = {
+  'rate-limit': defaultChatErrorMessage,
   attestation: msg`Couldn't verify the secure AI connection. This is usually temporary — try again in a moment.`,
   timeout: msg`The AI provider took too long to respond. Try again.`,
   provider: msg`The AI provider is having trouble right now. Try again in a moment.`,
@@ -37,7 +39,7 @@ const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescripto
   'output-limit': msg`The model ran out of room before it could answer. Try again, or ask for something smaller.`,
   'model-unavailable': msg`This model is no longer available. Choose another model to continue.`,
   'model-setup': msg`This organization model isn't working. Ask your administrator to check it, or choose another model.`,
-}
+} satisfies Record<ChatErrorKind, MessageDescriptor>
 const inferenceQuotaMessages = {
   '5h': msg`You've reached your AI usage limit for the current 5-hour window. Try again later.`,
   '7d': msg`You've reached your AI usage limit for the current 7-day window. Try again later.`,
@@ -114,6 +116,7 @@ export const ErrorMessage = memo(
                 ? monthlyLimitMessage()
                 : i18n._(inferenceQuotaMessages[inferenceQuotaWindow])}
             </p>
+            <UsageRequest />
           </div>
         </div>
       )

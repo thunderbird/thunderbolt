@@ -25,7 +25,7 @@ describe('ensureImplicitOrganization', () => {
   let db: IsolatedTestDb['db']
 
   beforeAll(async () => {
-    isolated = await createIsolatedTestDb()
+    isolated = await createIsolatedTestDb({ withUsageQuotas: false })
     db = isolated.db
   }, 60_000)
 
@@ -74,7 +74,7 @@ describe('ensureImplicitOrganization', () => {
     const olderUser = await insertUser('older@example.com')
     const anonymousUser = await insertUser('anon@anonymous.placeholder.invalid', true)
 
-    await ensureImplicitOrganization(db)
+    expect(await ensureImplicitOrganization(db)).toEqual({ organizationCreated: true })
 
     const sources = await sourcesByUser()
     expect(sources.get(ssoUser)).toEqual({ userId: ssoUser, kind: 'sso', ref: null })
@@ -114,11 +114,11 @@ describe('ensureImplicitOrganization', () => {
   })
 
   it('never admits, on a later boot, a user whose sign-in was refused', async () => {
-    await ensureImplicitOrganization(db)
+    expect(await ensureImplicitOrganization(db)).toEqual({ organizationCreated: true })
     // A refused sign-in leaves the user row Better Auth created, but no session.
     const refused = await insertUser('refused@example.com')
 
-    await ensureImplicitOrganization(db)
+    expect(await ensureImplicitOrganization(db)).toEqual({ organizationCreated: false })
 
     expect(await db.$count(orgMembership, eq(orgMembership.userId, refused))).toBe(0)
   })

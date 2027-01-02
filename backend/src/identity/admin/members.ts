@@ -224,7 +224,7 @@ export const getMember = async (database: QueryableDatabase, userId: string) => 
 }
 
 /** The members who can act as admin now: they have access and a local or bootstrap grant of `admin`. */
-const listAdmins = async (database: QueryableDatabase) => {
+export const listAdmins = async (database: QueryableDatabase) => {
   const granted = await database
     .select({ membershipId: memberRoleGrant.membershipId })
     .from(memberRoleGrant)
@@ -240,7 +240,7 @@ const listAdmins = async (database: QueryableDatabase) => {
     ),
   )
   const views = await toMemberViews(database, rows)
-  return views.filter((view) => view.access.allowed)
+  return views.filter((view) => view.access.allowed && view.roles.some(({ role }) => role === adminRole))
 }
 
 export type BreakGlassStatus = { allAdminsIdpManaged: boolean; adminCount: number; localAdminCount: number }

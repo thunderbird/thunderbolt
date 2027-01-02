@@ -66,7 +66,11 @@ const rules: Record<Scope, GroupRule[]> = {
       flags: ['--timeout', '3600000'],
       include: [`backend/src/**/${testFile}`],
       // Run once with retries in their own step; see the backend-checks job in ci.yml.
-      exclude: ['backend/src/proxy/ws-e2e.test.ts', 'backend/src/haystack/routes.test.ts'],
+      exclude: [
+        'backend/src/proxy/ws-e2e.test.ts',
+        'backend/src/haystack/routes.test.ts',
+        'backend/src/org/agent-ws.test.ts',
+      ],
     },
   ],
   qa: parseTestScript(packageJson.scripts['test:qa']),

@@ -103,7 +103,7 @@ describe('useOrgAddModels', () => {
     ).toBe('conn-1')
     act(() => result.current.toggleModel('qwen-3'))
     expect(result.current.priceFields).toEqual([
-      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '2', output: '8', cacheRead: '0.5' } },
+      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '2', output: '8', cacheRead: '0.5' }, isInvalid: false },
     ])
     expect(result.current.canSubmit).toBe(true)
     act(() => result.current.submit())
@@ -141,8 +141,8 @@ describe('useOrgAddModels', () => {
     act(() => result.current.toggleModel('kimi'))
     // A stored price row wins over the catalog's list price.
     expect(result.current.priceFields).toEqual([
-      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '1.5', output: '4', cacheRead: '0.2' } },
-      { id: 'kimi', name: 'Kimi', fields: { input: '2', output: '8', cacheRead: '' } },
+      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '1.5', output: '4', cacheRead: '0.2' }, isInvalid: false },
+      { id: 'kimi', name: 'Kimi', fields: { input: '2', output: '8', cacheRead: '' }, isInvalid: false },
     ])
     act(() => result.current.submit())
     await flush()
@@ -175,6 +175,20 @@ describe('useOrgAddModels', () => {
     expect((post.body as { models: unknown[] }).models).toEqual([
       expect.objectContaining({ model: 'qwen-3', prices: { input: 2, output: 9, cacheRead: 0.5 } }),
     ])
+  })
+
+  it('accepts a cache read price written with an exponent, and blocks a half-typed one', async () => {
+    const { result } = renderPicker(modelBackend(undefined, { prices: [] }))
+    await flush()
+    act(() => result.current.changeConnection('conn-1'))
+    await flush()
+    act(() => result.current.toggleModel('qwen-3'))
+    act(() => result.current.setPrice('qwen-3', 'input', '1'))
+    act(() => result.current.setPrice('qwen-3', 'output', '2'))
+    act(() => result.current.setPrice('qwen-3', 'cacheRead', '1e-3'))
+    expect(result.current.canSubmit).toBe(true)
+    act(() => result.current.setPrice('qwen-3', 'cacheRead', '1e'))
+    expect(result.current.canSubmit).toBe(false)
   })
 
   it('clears a stored cache read price when its field is emptied', async () => {

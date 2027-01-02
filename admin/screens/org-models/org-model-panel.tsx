@@ -16,7 +16,7 @@ import type { OrgModel } from '@shared/org-models'
 import { adminItemLink, type ResourcePageState } from '../../components/use-resource-page-state'
 import { providerConnectionItemId } from '../org-connections/org-connection-ids'
 import { orgModelVisibilityLabels } from './org-model-visibility-labels'
-import { OrgModelPriceFields, OrgModelVisibilitySelect } from './org-model-extra-fields'
+import { OrgModelPriceFields, OrgModelVisibilitySelect, PriceError } from './org-model-extra-fields'
 import { useOrgModelEditState } from './use-org-model-edit-state'
 import { useOrgModelTest } from './use-org-model-test'
 import { adminPaths } from '../../admin-paths'
@@ -143,6 +143,7 @@ const OrgModelEditor = ({ page, model }: { page: ResourcePageState; model: OrgMo
               idPrefix="edit-price"
               legend={t`Prices`}
               fields={editor.extras.prices}
+              error={editor.isPriceInvalid && <PriceError />}
               onChange={editor.setPrice}
               disabled={editor.isPending || !model.providerConnectionId}
             />

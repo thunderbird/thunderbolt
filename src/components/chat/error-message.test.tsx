@@ -6,6 +6,9 @@ import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors
 import { maxRetries } from '@/chats/chat-instance'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { getFormatters } from '@/i18n/format'
+import { usageLimitErrorMessage } from '@/lib/error-utils'
+import { nextMonthStartDayUtc } from '@shared/usage-limits'
 import { ErrorMessage } from './error-message'
 
 afterEach(cleanup)
@@ -131,21 +134,68 @@ describe('ErrorMessage', () => {
         const onRetry = mock(() => {})
         render(<ErrorMessage retryCount={1} retriesExhausted={false} error={error} onRetry={onRetry} />)
 
-        const title = screen.getByText('AI usage limit reached')
-        const body = screen.getByText(message)
-
-        for (const element of [title, body]) {
-          expect(element).toHaveClass('text-foreground')
-          expect(element).not.toHaveClass('text-warning-foreground')
-          expect(element).not.toHaveClass('text-warning/90')
-          expect(element).not.toHaveClass('text-warning/80')
-        }
+        expect(screen.getByText('AI usage limit reached')).toBeTruthy()
+        expect(screen.getByText(message)).toBeTruthy()
         expect(screen.queryByText('Too many requests. Please try again in a moment.')).toBeNull()
         expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull()
         expect(screen.queryByText('Retry')).toBeNull()
         expect(screen.queryByText(/Retrying/)).toBeNull()
       })
     }
+
+    it('shows the plain rate limit with its own copy and without the usage-limit title', () => {
+      render(<ErrorMessage retryCount={0} retriesExhausted={false} error={new Error('Too many requests.')} />)
+
+      expect(screen.getByText('Too many requests. Please try again in a moment.')).toBeTruthy()
+      expect(screen.queryByText('AI usage limit reached')).toBeNull()
+    })
+
+    it('shows the usage-limit title for the monthly limit too', () => {
+      render(<ErrorMessage retryCount={0} retriesExhausted={false} error={new Error(usageLimitErrorMessage)} />)
+
+      expect(screen.getByText('AI usage limit reached')).toBeTruthy()
+      expect(screen.queryByText('Too many requests. Please try again in a moment.')).toBeNull()
+    })
+
+    it('names the reset date for the monthly usage limit, without retry controls', () => {
+      const onRetry = mock(() => {})
+      render(
+        <ErrorMessage
+          retryCount={1}
+          retriesExhausted={false}
+          error={new Error(usageLimitErrorMessage)}
+          onRetry={onRetry}
+        />,
+      )
+
+      const date = getFormatters('en').date(nextMonthStartDayUtc(new Date()))
+      expect(
+        screen.getByText(
+          `You've reached your monthly usage limit. It resets on ${date}. Ask your admin if you need more.`,
+        ),
+      ).toBeTruthy()
+      expect(screen.queryByText('Retry')).toBeNull()
+      expect(screen.queryByText(/Retrying/)).toBeNull()
+    })
+
+    it('names the UTC reset day from a time zone west of UTC', () => {
+      const originalTimeZone = process.env.TZ
+      process.env.TZ = 'America/Los_Angeles'
+      try {
+        render(
+          <ErrorMessage
+            retryCount={1}
+            retriesExhausted={false}
+            error={new Error(usageLimitErrorMessage)}
+            onRetry={mock(() => {})}
+          />,
+        )
+        const date = getFormatters('en').date(nextMonthStartDayUtc(new Date()))
+        expect(screen.getByText(new RegExp(`resets on ${date}\\.`))).toBeTruthy()
+      } finally {
+        process.env.TZ = originalTimeZone ?? 'UTC'
+      }
+    })
 
     it('should not show retry button or spinner for rate limit errors', () => {
       const error = new Error(JSON.stringify({ error: 'Rate limited', status: 429 }))

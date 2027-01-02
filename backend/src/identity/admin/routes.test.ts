@@ -58,6 +58,17 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'DELETE', path: '/v1/admin/api-keys/:keyId' },
   { method: 'GET', path: '/v1/admin/audit-events' },
   { method: 'GET', path: '/v1/admin/audit-events/:eventId' },
+  { method: 'GET', path: '/v1/admin/usage-events' },
+  { method: 'GET', path: '/v1/admin/usage-totals' },
+  { method: 'GET', path: '/v1/admin/usage-report' },
+  { method: 'GET', path: '/v1/admin/usage-members' },
+  { method: 'GET', path: '/v1/admin/usage-limits' },
+  {
+    method: 'PUT',
+    path: '/v1/admin/usage-limits',
+    body: { target: { kind: 'member', userId: 'someone' }, monthlyLimitCents: 100 },
+  },
+  { method: 'PUT', path: '/v1/admin/usage-limits/members', body: { userIds: ['someone'], monthlyLimitCents: 100 } },
   { method: 'GET', path: '/v1/admin/members' },
   { method: 'GET', path: '/v1/admin/members/:userId' },
   { method: 'PATCH', path: '/v1/admin/members/:userId', body: { name: 'New name' } },
@@ -164,8 +175,6 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/org-models/test', body: { providerConnectionId: 'connection-1', model: 'm' } },
   { method: 'PATCH', path: '/v1/admin/org-models/:id', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-models/:id' },
-  { method: 'GET', path: '/v1/admin/deployment-agents' },
-  { method: 'PATCH', path: '/v1/admin/deployment-agents/:id', body: { enabled: false } },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

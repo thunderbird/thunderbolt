@@ -25,5 +25,5 @@ export const providerCatalog = {
   brave: { name: 'Brave', capabilities: ['search'], oauth: false, requiresUrl: false },
   tavily: { name: 'Tavily', capabilities: ['search'], oauth: true, requiresUrl: false },
   fireworks: { name: 'Fireworks', capabilities: ['models'], oauth: false, requiresUrl: false },
-  haystack: { name: 'Haystack', capabilities: [], oauth: false, requiresUrl: false },
+  haystack: { name: 'Haystack', capabilities: [], oauth: false, requiresUrl: true },
 } as const satisfies Record<ConnectionProviderId, Omit<ProviderDefinition, 'id' | 'defaultUrl'>>

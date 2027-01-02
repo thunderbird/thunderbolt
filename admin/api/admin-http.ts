@@ -15,6 +15,7 @@ import {
   type RequestOptions,
 } from '@/lib/http'
 import type { AdminPassSource } from './admin-pass'
+import { AdminApiError } from './client'
 import { adminQueryKeys } from './query-keys'
 
 /** Why the admin server couldn't answer: there is none, it's unreachable, or the browser blocks it. */
@@ -32,12 +33,14 @@ export class AdminServerUnavailableError extends Error {
 }
 
 /**
- * The retry rule for admin reads: an admin server that never answered doesn't heal in seconds, and
- * the list's error state offers Try again, so it isn't retried; other failures get TanStack's
- * default of 3 retries.
+ * The retry rule for admin reads: an admin server that never answered doesn't heal in seconds, nor
+ * does a request the server refused with a 4xx, and the list's error state offers Try again, so
+ * neither is retried; other failures get TanStack's default of 3 retries.
  */
 export const retryAdminQuery = (failureCount: number, error: Error) =>
-  !(error instanceof AdminServerUnavailableError) && failureCount < 3
+  !(error instanceof AdminServerUnavailableError) &&
+  !(error instanceof AdminApiError && error.status >= 400 && error.status < 500) &&
+  failureCount < 3
 
 /** Applies the retry rule to every admin read (all keys start with `['admin']`) on this client. */
 export const setAdminQueryDefaults = (queryClient: QueryClient) =>

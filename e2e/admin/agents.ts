@@ -4,6 +4,7 @@
 
 import { expect, type Page } from '@playwright/test'
 import type { AdminOrgAgent, OrgAgentGrantTarget } from '../../shared/org-agents'
+import type { OrgProviderConnection } from '../../shared/org-connections'
 import { fakeAcpAgentPort } from '../fake-acp-agent-port'
 import { uniqueName, type AdminApiRequest } from './helpers'
 
@@ -22,6 +23,14 @@ export const uniqueAgentUrl = () => {
 /** A sealed agent on the fake, registered through the admin API and granted to `grants`. */
 export const seedOrgAgent = (adminApi: AdminApiRequest, grants: OrgAgentGrantTarget[]) =>
   adminApi.request<AdminOrgAgent>('POST', 'admin/org-agents', { url: uniqueAgentUrl().url, category: 'sealed', grants })
+
+/** A keyless pipeline workspace connection. Nothing serves it: a pipeline on it is listed but never chats. */
+export const seedHaystackConnection = (adminApi: AdminApiRequest) =>
+  adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'haystack',
+    name: uniqueName('Workspace'),
+    url: 'http://localhost:9878/api/v1/workspaces/e2e',
+  })
 
 /**
  * The reply to the admin app's GET of `pathname` (under `/v1/`) with `search`, such as a panel's

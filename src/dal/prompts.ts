@@ -150,17 +150,13 @@ export const runAutomation = async (db: AnyDrizzleDatabase, promptId: string): P
   const threadId = uuidv7()
 
   await db.transaction(async (tx) => {
-    await createChatThread(
-      tx,
-      {
-        id: threadId,
-        title: prompt.title ?? 'Automation',
-        triggeredBy: prompt.id,
-        wasTriggeredByAutomation: 1,
-        contextSize: null,
-      },
-      model,
-    )
+    await createChatThread(tx, {
+      id: threadId,
+      title: prompt.title ?? 'Automation',
+      triggeredBy: prompt.id,
+      wasTriggeredByAutomation: 1,
+      contextSize: null,
+    })
 
     const userMessage = {
       id: uuidv7(),

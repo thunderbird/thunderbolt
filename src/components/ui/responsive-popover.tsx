@@ -26,7 +26,10 @@ type ResponsivePopoverProps = {
    */
   openOnTriggerClickMobile?: boolean
   /** Placement/styling for the mobile drawer card. */
-  mobileMenu?: Pick<ComponentProps<typeof MobileCardMenu>, 'side' | 'className' | 'showTitle' | 'forceBackdrop'>
+  mobileMenu?: Pick<
+    ComponentProps<typeof MobileCardMenu>,
+    'side' | 'className' | 'showTitle' | 'forceBackdrop' | 'portalContainer'
+  >
   /** Positioning/sizing for the desktop popover panel. */
   desktopMenu?: Pick<
     ComponentProps<typeof PopoverContent>,

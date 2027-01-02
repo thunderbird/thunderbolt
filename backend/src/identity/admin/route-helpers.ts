@@ -64,7 +64,8 @@ export const auditRefusals = async <T>(
   }
 }
 
-const invalidCursor = () => new APIError('BAD_REQUEST', { message: 'Invalid cursor', code: 'INVALID_CURSOR' })
+/** The 400 `INVALID_CURSOR` for a cursor that isn't one of ours. */
+export const invalidCursor = () => new APIError('BAD_REQUEST', { message: 'Invalid cursor', code: 'INVALID_CURSOR' })
 
 /** Decode a list's cursor into its parts; a cursor that isn't one of ours is a 400 `INVALID_CURSOR`. */
 export const cursorParts = (cursor: string | undefined, length: number) => {

@@ -40,7 +40,8 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
-import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
+import { createOrgAgentWsRoutes } from '@/org/agent-ws'
+import { createOrgResourceDenialRecorder } from '@/org/audit'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
 import { createDeploymentConnectionReader } from '@/org/deployment-connections'
 import { importDeploymentProviders } from '@/org/deployment-import'
@@ -199,7 +200,6 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           wsFactory: deps?.upstreamWsFactory,
           observability: proxyObservability,
-          targetGuard: createOrgAgentRelayTargetGuard(auth, database),
         }),
       )
       .use(
@@ -283,8 +283,17 @@ export const createApp = async (deps?: AppDeps) => {
           settings,
           auth,
           database,
-          deploymentConnections,
           deps: { fetchFn, dnsLookup: deps?.dnsLookup },
+        }),
+      )
+      // No rate limit, as for the pipeline socket: the `pro` bucket can't see a WebSocket handshake (docs/internals/architecture/backend-api-surface.md).
+      .use(
+        createOrgAgentWsRoutes({
+          auth,
+          database,
+          recordDenial: createOrgResourceDenialRecorder(database),
+          deps: { dnsLookup: deps?.dnsLookup },
+          logger: appLogger,
         }),
       )
   )

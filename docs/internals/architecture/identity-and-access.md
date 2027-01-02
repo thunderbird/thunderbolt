@@ -370,6 +370,15 @@ screens do.
   approved request changes nothing and sends nothing; an unknown id is `WAITLIST_REQUEST_NOT_FOUND`.
   `DELETE …/:requestId` removes a pending one (soft: its status becomes `removed`, with a
   `waitlist.removed` event); it never comes back to the list, and an invitation or auto-approved domain still admits the person. Removing or approving a request that is no longer pending is refused with 409 `WAITLIST_REQUEST_NOT_PENDING` (approving an approved one stays a no-op).
+- **Usage.** `GET /v1/admin/usage-events` pages the org members' settled turns, agents' and managed
+  models' together, newest first; `GET /v1/admin/usage-totals` sums turns, tokens and cost for the
+  same filter ([admin-usage.ts](../../../backend/src/inference/admin-usage.ts)). Both take `userId`,
+  `from` and `to`. A bound is a full timestamp with `Z` or an offset, and a malformed one is a 422,
+  as is a `userId` that is empty or holds a NUL. Without `to` the window ends now, and without `from`
+  it starts 30 days before its end. The cursor keeps the first page's clock, so later pages read the
+  same window while new turns settle. A cursor longer than 1,024 characters fails the shared query
+  schema with a 422; a shorter one that isn't ours is a 400 `INVALID_CURSOR`. A
+  `userId` outside the org returns nothing. Cost is nano-USD as text.
 - **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains
   and connections are per-org configuration and come back whole.
 - **A connection's detail** (`GET /v1/admin/connections/:id`) adds its SSO settings (never the client secret or the certificate),

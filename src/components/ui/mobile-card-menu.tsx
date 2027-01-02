@@ -24,6 +24,7 @@ type MobileCardMenuProps = {
   className?: string
   forceBackdrop?: ComponentProps<typeof DrawerContent>['forceBackdrop']
   initialFocus?: ComponentProps<typeof DrawerContent>['initialFocus']
+  portalContainer?: ComponentProps<typeof DrawerContent>['portalContainer']
 }
 
 /** Floating mobile menu card with safe-area placement and directional entry. */
@@ -37,6 +38,7 @@ export const MobileCardMenu = ({
   className,
   initialFocus,
   forceBackdrop,
+  portalContainer,
 }: MobileCardMenuProps) => {
   const safeAreaStyle: CSSProperties =
     side === 'top'
@@ -51,6 +53,7 @@ export const MobileCardMenu = ({
       <DrawerContent
         initialFocus={initialFocus}
         forceBackdrop={forceBackdrop}
+        portalContainer={portalContainer}
         className={cn(side === 'bottom' && 'pb-[var(--mobile-card-menu-bottom-padding)]', className)}
         style={safeAreaStyle}
       >

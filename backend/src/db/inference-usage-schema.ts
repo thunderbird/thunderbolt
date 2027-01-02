@@ -46,6 +46,7 @@ export const inferenceUsage = pgTable(
   },
   (table) => [
     index('inference_usage_user_id_created_at_idx').on(table.userId, table.createdAt),
+    index('inference_usage_created_at_id_idx').on(table.createdAt, table.id),
     check('inference_usage_prompt_nonnegative', sql`${table.promptTokens} >= 0`),
     check('inference_usage_completion_nonnegative', sql`${table.completionTokens} >= 0`),
     check('inference_usage_total_nonnegative', sql`${table.totalTokens} >= 0`),

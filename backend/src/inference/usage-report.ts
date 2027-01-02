@@ -5,7 +5,8 @@
 import { user } from '@/db/auth-schema'
 import type { db } from '@/db/client'
 import { inferenceUsage } from '@/db/inference-usage-schema'
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, lt, ne, sql } from 'drizzle-orm'
+import { agentUsageProvider } from './usage-ledger'
 
 /** A database the report can open its read-only transaction on. */
 export type UsageReportDatabase = Pick<typeof db, 'transaction'>
@@ -83,6 +84,7 @@ export const getUsageReport = async (
 ): Promise<UsageReport> => {
   const inWindow = and(
     eq(inferenceUsage.settled, true),
+    ne(inferenceUsage.provider, agentUsageProvider),
     gte(inferenceUsage.createdAt, window.from),
     lt(inferenceUsage.createdAt, window.to),
   )

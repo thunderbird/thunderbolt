@@ -18,8 +18,6 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { clearSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { createMockHttpClient } from '@/test-utils/http-client'
-import type { HttpClient } from '@/lib/http'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { getClock } from '@/testing-library'
 
@@ -29,7 +27,9 @@ import { getClock } from '@/testing-library'
 
 import { SidebarProvider, useSidebar } from '@/components/ui/sidebar'
 import { SignInModalProvider } from '@/contexts'
-import type { AuthClient } from '@/contexts'
+import type { AuthClient, HttpClient } from '@/contexts'
+import { createClient } from '@/lib/http'
+import { createMockHttpClient } from '@/test-utils/http-client'
 import { getDatabaseInstance } from '@/db/database'
 import type { DatabaseInterface } from '@/db/database-interface'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -161,7 +161,7 @@ describe('SidebarFooter', () => {
       const menu = screen.getByRole('dialog', { name: 'Account menu' })
       expect(menu).toHaveAttribute('data-slot', mobile ? 'drawer-content' : 'popover-content')
       fireEvent.keyDown(menu, { key: 'Escape' })
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
 
       expect(screen.queryByRole('dialog', { name: 'Account menu' })).toBeNull()
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
@@ -178,12 +178,12 @@ describe('SidebarFooter', () => {
       const trigger = screen.getByRole('button', { name: 'Account menu' })
       fireEvent.click(trigger)
       fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('dialog', { name: 'Account menu' })).toBeNull()
       const confirmation = screen.getByRole('dialog', { name: 'Log out' })
       fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
 
       expect(screen.queryByRole('dialog', { name: 'Log out' })).toBeNull()
       expect(signOut).not.toHaveBeenCalled()
@@ -199,10 +199,83 @@ describe('SidebarFooter', () => {
       useLocalSettingsStore.setState({ syncEnabled: false })
       renderWithProviders(createMockAuthClient({ session }))
       fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
       expect(screen.getByText('Cloud Sync')).toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Enable cloud sync' })).toBeNull()
       expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
+    })
+  })
+
+  describe('member usage', () => {
+    const session = { user: { id: 'real-1', email: 'user@example.com', name: 'Real User' } }
+    const usage = { fiveHour: 0.2, sevenDay: 0.1, month: 0.462, resetsAt: '2027-01-01T00:00:00.000Z' }
+
+    const openMenu = async (httpClient: HttpClient) => {
+      renderWithProviders(createMockAuthClient({ session }), undefined, httpClient)
+      await act(async () => getClock().tickAsync(50))
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    }
+
+    it('shows the usage block above Log out when the endpoint reports usage', async () => {
+      await openMenu(createMockHttpClient({ usage }))
+
+      const heading = screen.getByText('Your usage')
+      const logout = screen.getByRole('button', { name: 'Log out' })
+      expect(heading.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getByText('46%')).toBeInTheDocument()
+    })
+
+    it('shows nothing when usage is hidden', async () => {
+      await openMenu(createMockHttpClient({ usage: null }))
+
+      expect(screen.queryByText('Your usage')).toBeNull()
+    })
+
+    it('shows nothing when no limit applies', async () => {
+      await openMenu(createMockHttpClient({ usage: { ...usage, fiveHour: null, sevenDay: null, month: null } }))
+
+      expect(screen.queryByText('Your usage')).toBeNull()
+    })
+
+    it('refreshes usage when the menu opens, so a settled request never shows its hold', async () => {
+      let calls = 0
+      const httpClient = createClient({
+        prefixUrl: 'http://backend.test',
+        fetch: async (input) => {
+          if (!new Request(input).url.endsWith('/org/usage')) {
+            return Response.json({})
+          }
+          calls += 1
+          return Response.json({ usage: { ...usage, fiveHour: calls === 1 ? 1 : 0.2 } })
+        },
+      })
+      renderWithProviders(createMockAuthClient({ session }), undefined, httpClient)
+      await act(async () => getClock().tickAsync(50))
+      expect(calls).toBe(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+      await act(async () => getClock().tickAsync(50))
+
+      expect(calls).toBe(2)
+      expect(screen.queryByText('Limit reached')).toBeNull()
+    })
+
+    it('does not ask for usage when the session is anonymous', async () => {
+      const paths: string[] = []
+      const httpClient = createClient({
+        prefixUrl: 'http://backend.test',
+        fetch: async (input) => {
+          paths.push(new URL(input instanceof Request ? input.url : input).pathname)
+          return Response.json({ usage })
+        },
+      })
+      const anonymous = createMockAuthClient({
+        session: { user: { id: 'anon-1', email: 'temp@anon.com', name: 'Anonymous', isAnonymous: true } },
+      })
+      renderWithProviders(anonymous, undefined, httpClient)
+      await act(async () => getClock().tickAsync(50))
+
+      expect(paths).not.toContain('/org/usage')
     })
   })
 
@@ -401,6 +474,7 @@ describe('sync retry flow', () => {
 
   // The wizard cannot be dismissed while it prepares, so answer its encryption-metadata probe.
   const keylessSetupHttpClient = () => createMockHttpClient(null)
+  // The footer polls member usage on an interval, so runAllAsync would never run out of timers.
 
   const openAccountMenu = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
@@ -457,12 +531,12 @@ describe('sync retry flow', () => {
     await clearAllKeys()
     renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
     // The re-enrollment prompt opens the wizard on its own, with the preference still on.
-    await act(async () => getClock().runAllAsync())
+    await act(async () => getClock().runToLastAsync())
     const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
 
     fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
-    await act(async () => getClock().runAllAsync())
+    await act(async () => getClock().runToLastAsync())
 
     expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
@@ -475,12 +549,12 @@ describe('sync retry flow', () => {
     await clearAllKeys()
     renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
     // The wizard the re-enrollment prompt opens is still up, with the preference still on.
-    await act(async () => getClock().runAllAsync())
+    await act(async () => getClock().runToLastAsync())
     expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
-    await act(async () => getClock().runAllAsync())
+    await act(async () => getClock().runToLastAsync())
 
     expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Retry/, hidden: true })).toBeNull()
@@ -490,10 +564,10 @@ describe('sync retry flow', () => {
     await clearAllKeys()
     await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
     renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
-    await act(async () => getClock().runAllAsync())
+    await act(async () => getClock().runToLastAsync())
 
     fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
-    await act(async () => getClock().runAllAsync())
+    await act(async () => getClock().runToLastAsync())
 
     // Not the keyless "Sync is off" state: the preference is on and the device can connect.
     expect(screen.queryByText('Sync is off. You can enable it in Settings.')).toBeNull()

@@ -2,7 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries } from '@tanstack/react-query'
 import type { MemberOrgAgentAccess } from '@shared/org-agents'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
@@ -36,14 +36,4 @@ export const useAgentAccessPreview = (base: Read<MemberOrgAgentAccess[]>, groups
         : undefined,
     error: base.error ?? grants.find((grant) => grant.error)?.error ?? null,
   }
-}
-
-/** What someone new reaches before any group, as the server decides it. */
-export const useOpenAgentAccess = (): Read<MemberOrgAgentAccess[]> => {
-  const api = useAdminApi()
-  const agents = useQuery({
-    queryKey: adminQueryKeys.orgGrants.openAccess,
-    queryFn: () => api.orgAgents.listOpenAccess(),
-  })
-  return { data: agents.data, error: agents.error }
 }

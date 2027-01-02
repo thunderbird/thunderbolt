@@ -6,7 +6,7 @@ import { useLingui } from '@lingui/react/macro'
 import { cn } from '@/lib/utils'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { CheckIcon, ChevronDownIcon, Loader2 } from 'lucide-react'
-import { type ComponentPropsWithoutRef, type ReactNode, useCallback, useState } from 'react'
+import { type ComponentPropsWithoutRef, type ReactNode, useCallback, useRef, useState } from 'react'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './command'
 
 export type ComboboxItem = {
@@ -45,6 +45,8 @@ type ComboboxProps = Omit<ComponentPropsWithoutRef<'button'>, 'value'> & {
   displayValue?: string
   contentClassName?: string
   align?: 'start' | 'center' | 'end'
+  /** Shown under the list, such as a "Load more" button. It is never an option. */
+  footer?: ReactNode
 }
 
 export const Combobox = ({
@@ -65,6 +67,7 @@ export const Combobox = ({
   className,
   contentClassName,
   align = 'start',
+  footer,
   disabled = false,
   ...triggerProps
 }: ComboboxProps) => {
@@ -76,6 +79,7 @@ export const Combobox = ({
   const searchPlaceholder = searchPlaceholderProp ?? t`Search…`
   const emptyMessage = emptyMessageProp ?? t`No items found.`
   const [internalSearch, setInternalSearch] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const isControlled = controlledOpen !== undefined
   const open = isControlled ? controlledOpen : internalOpen
@@ -152,6 +156,7 @@ export const Combobox = ({
           >
             <div className="relative p-1">
               <CommandInput
+                ref={inputRef}
                 placeholder={searchPlaceholder}
                 value={isAsync ? searchValue : internalSearch}
                 onValueChange={isAsync ? onSearchChange : setInternalSearch}
@@ -189,6 +194,9 @@ export const Combobox = ({
               </CommandList>
             )}
           </Command>
+          {/* Outside Command, whose key handler would turn Enter on a footer button into picking an option. A click
+              there hands focus back to the search, so the keyboard keeps working when the button disables or goes. */}
+          {footer && <div onClick={() => inputRef.current?.focus()}>{footer}</div>}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

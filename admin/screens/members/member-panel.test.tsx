@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import type { AdminConnection, AdminMember } from '@shared/admin-api'
+import type { AdminConnection, AdminMember, UsageMemberRow } from '@shared/admin-api'
 import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -44,11 +44,38 @@ const synced = {
   source: { kind: 'scim' as const, connection: { id: 'conn-1', name: 'Northwind', vendor: 'keycloak' as const } },
 }
 
-const backend = (member: AdminMember, changeReply?: FakeReply, connections = [connection('active')]) => {
+/**
+ * Ada has spent $160 this month against the $200 limit her group gives her, $15.40 of the $15 she may spend in 5
+ * hours and $30.75 of $75 in 7 days.
+ */
+const usageRow: UsageMemberRow = {
+  member: { id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com' },
+  turns: 4,
+  inputTokens: 100,
+  outputTokens: 50,
+  costNanoUsd: '0',
+  monthToDateNanoUsd: '160000000000',
+  limit: { memberCents: null, group: { groupId: 'g1', name: 'Engineering', cents: 20000 } },
+  fiveHour: { spentNanoUsd: '15400000000', limitCents: 1500 },
+  sevenDay: { spentNanoUsd: '30750000000', limitCents: 7500 },
+}
+
+const backend = (
+  member: AdminMember,
+  changeReply?: FakeReply,
+  connections = [connection('active')],
+  usage: UsageMemberRow = usageRow,
+) => {
   let current = member
   return ({ method, path, search }: FakeRequest): FakeReply => {
     if (path === 'admin/connections') {
       return { body: { items: connections } }
+    }
+    if (path === 'admin/usage-limits') {
+      return { status: 204 }
+    }
+    if (path === 'admin/usage-members') {
+      return { body: { members: [usage], nextCursor: null } }
     }
     if (path === 'admin/groups') {
       return { body: { items: [{ id: 'g2', name: 'Design', source: localSource }], nextCursor: null } }
@@ -169,6 +196,75 @@ describe('MemberPanel', () => {
       expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
       await chooseMenuItem('Edit')
       expect(edit).toHaveBeenCalledWith('user-1')
+    })
+
+    it('shows the usage against each limit that applies, and saves a monthly limit of their own', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByText('Usage')).toBeInTheDocument()
+      const meters = screen.getAllByRole('progressbar').map((bar) => bar.getAttribute('aria-label'))
+      expect(meters).toEqual(['5-hour limit used', '7-day limit used', 'Monthly limit used'])
+      expect(screen.getByText('$15.40 of $15')).toBeInTheDocument()
+      expect(screen.getByText('Limit reached')).toBeInTheDocument()
+      expect(screen.getByText('$30.75 of $75')).toBeInTheDocument()
+      expect(screen.getByText('41%')).toBeInTheDocument()
+      expect(screen.getByText('This month')).toBeInTheDocument()
+      expect(screen.getByText('$160.00 of $200')).toBeInTheDocument()
+      expect(screen.getByText('80%')).toBeInTheDocument()
+      expect(harness.requests.find((request) => request.path === 'admin/usage-members')?.search.get('userId')).toBe(
+        'user-1',
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Custom amount' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '300' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await flush()
+
+      expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+        target: { kind: 'member', userId: 'user-1' },
+        monthlyLimitCents: 30000,
+      })
+    })
+
+    describe('own limit over a group limit', () => {
+      const engineering = { groupId: 'g1', name: 'Engineering', cents: 20000 }
+      const overridesLine = /^Overrides the .* group's limit$/
+
+      it("says the member's own limit overrides their group's, naming the group", async () => {
+        const usage = { ...usageRow, limit: { memberCents: 30000, group: engineering } }
+        renderPanel(createAdminTestHarness(backend(makeMember(), undefined, undefined, usage)))
+        await flush()
+
+        expect(screen.getByText("Overrides the Engineering group's limit")).toBeInTheDocument()
+      })
+
+      it('says nothing when the member has their own limit and no group has one', async () => {
+        const usage = { ...usageRow, limit: { memberCents: 30000, group: null } }
+        renderPanel(createAdminTestHarness(backend(makeMember(), undefined, undefined, usage)))
+        await flush()
+
+        expect(screen.getByRole('button', { name: /^Usage limit for Ada Lovelace: \$300 / })).toBeInTheDocument()
+        expect(screen.queryByText(overridesLine)).toBeNull()
+      })
+
+      it('says nothing when the member inherits the limit of their group', async () => {
+        renderPanel(createAdminTestHarness(backend(makeMember())))
+        await flush()
+
+        expect(screen.getByRole('button', { name: /from Engineering$/ })).toBeInTheDocument()
+        expect(screen.queryByText(overridesLine)).toBeNull()
+      })
+    })
+
+    it("links to the usage screen filtered to the member's id", async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute('href', '/admin/usage?userId=user-1')
     })
 
     it('labels what the IdP manages', async () => {

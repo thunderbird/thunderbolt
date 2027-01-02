@@ -6,7 +6,7 @@ import { useLingui } from '@lingui/react/macro'
 import { DetailPanel } from '@/components/detail-panel'
 import { AddProviderModels } from '@/settings/models/add-provider-models'
 import type { OrgModel } from '@shared/org-models'
-import { OrgModelPriceFields, OrgModelVisibilitySelect } from './org-model-extra-fields'
+import { OrgModelPriceFields, OrgModelVisibilitySelect, PriceError } from './org-model-extra-fields'
 import { useOrgAddModels } from './use-org-add-models'
 import { adminPaths } from '../../admin-paths'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
@@ -33,12 +33,13 @@ export const OrgAddModelsPanel = ({ models, page }: { models: OrgModel[]; page: 
               onChange={setVisibility}
               disabled={picker.isPending}
             />
-            {priceFields.map(({ id, name, fields }) => (
+            {priceFields.map(({ id, name, fields, isInvalid }) => (
               <OrgModelPriceFields
                 key={id}
                 idPrefix={`add-price-${id}`}
                 legend={name}
                 fields={fields}
+                error={isInvalid && <PriceError />}
                 onChange={(field, value) => setPrice(id, field, value)}
                 disabled={picker.isPending}
               />

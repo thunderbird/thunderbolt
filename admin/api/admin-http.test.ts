@@ -16,6 +16,7 @@ import {
   setAdminQueryDefaults,
 } from './admin-http'
 import type { AdminPassSource } from './admin-pass'
+import { AdminApiError } from './client'
 
 const adminApiUrl = 'http://admin.test/v1'
 
@@ -333,6 +334,12 @@ describe('retryAdminQuery', () => {
   it('never retries an admin server that did not answer', () => {
     expect(retryAdminQuery(0, new AdminServerUnavailableError('unreachable'))).toBe(false)
     expect(retryAdminQuery(0, new AdminServerUnavailableError('not_configured'))).toBe(false)
+  })
+
+  it('never retries a request the server refused with a 4xx', () => {
+    expect(retryAdminQuery(0, new AdminApiError(422, 'VALIDATION', {}))).toBe(false)
+    expect(retryAdminQuery(0, new AdminApiError(403, 'ADMIN_REQUIRED', {}))).toBe(false)
+    expect(retryAdminQuery(0, new AdminApiError(503, '503', {}))).toBe(true)
   })
 
   it('retries other errors up to three times', () => {

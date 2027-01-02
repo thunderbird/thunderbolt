@@ -326,6 +326,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       settings,
       identity,
       user,
+      usageLimits: { auth, database },
       set,
       maxCostNanoUsd: (price) => calculateMaxInferenceCost(price, promptTokens, outputTokens),
       logger,

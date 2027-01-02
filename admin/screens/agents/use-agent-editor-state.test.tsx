@@ -10,7 +10,7 @@ import type { AdminOrgAgent, OrgAgentGrantTarget } from '@shared/org-agents'
 import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
 import { useResourcePageState } from '../../components/use-resource-page-state'
-import { agentBackend, makeOrgAgent } from './agent-fixtures'
+import { agentBackend, makeHaystackAgent, makeOrgAgent } from './agent-fixtures'
 import { useAgentEditorState, validateOrgAgentUrl } from './use-agent-editor-state'
 
 const targets = new Map<string, OrgAgentGrantTarget>([
@@ -41,6 +41,12 @@ const renderEditor = (agent?: AdminOrgAgent) => {
 }
 
 const saves = (requests: FakeRequest[]) => requests.filter((request) => request.method !== 'GET')
+
+/** Press Save and let the answer, and the refetch after it, land. */
+const submit = async (editor: { submit: () => void }) => {
+  await act(async () => editor.submit())
+  await flush()
+}
 
 describe('useAgentEditorState', () => {
   beforeAll(setupTestDatabase)
@@ -172,6 +178,147 @@ describe('useAgentEditorState', () => {
       { category: 'extensible' },
       { addedGroups: [{ localGroupId: 'g2' }] },
     ])
+  })
+
+  describe('prices', () => {
+    const typed = (input: string, output: string) => ({ input, output, cacheRead: '' })
+
+    it('registers with both prices, and without a prices key when both are empty', async () => {
+      const priced = renderEditor()
+      act(() => priced.result.current.editor.patch({ url: 'wss://agent.example.com', prices: typed('1.5', '6') }))
+      await submit(priced.result.current.editor)
+      await flush()
+      expect(saves(priced.harness.requests)[0].body).toMatchObject({ prices: { input: 1.5, output: 6 } })
+
+      const free = renderEditor()
+      act(() => free.result.current.editor.patch({ url: 'wss://agent.example.com' }))
+      await submit(free.result.current.editor)
+      await flush()
+      expect(saves(free.harness.requests)[0].body).not.toHaveProperty('prices')
+    })
+
+    it('opens with the stored prices and clears a cache read price on its own', async () => {
+      const { harness, result } = renderEditor(makeOrgAgent({ prices: { input: 2, output: 8, cacheRead: 0.25 } }))
+      expect(result.current.editor.draft.prices).toEqual({ input: '2', output: '8', cacheRead: '0.25' })
+      expect(result.current.editor.isDirty).toBe(false)
+
+      act(() => result.current.editor.patch({ prices: typed('2', '8') }))
+      expect(result.current.editor.isDirty).toBe(true)
+      expect(result.current.page.dirty).toBe(true)
+      expect(result.current.editor.canSave).toBe(true)
+      await submit(result.current.editor)
+      await flush()
+
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([
+        { prices: { input: 2, output: 8, cacheRead: null } },
+      ])
+      expect(result.current.editor.isDirty).toBe(false)
+    })
+
+    it("does not count 2 retyped as 2.00 as a change, so another admin's newer price is not overwritten", async () => {
+      const { harness, result } = renderEditor(makeOrgAgent({ prices: { input: 2, output: 8, cacheRead: null } }))
+      act(() => result.current.editor.patch({ prices: typed('2.00', '8') }))
+      expect(result.current.editor.isDirty).toBe(false)
+      expect(result.current.page.dirty).toBe(false)
+      expect(result.current.editor.canSave).toBe(false)
+
+      // Saved with a rename, the retyped price stays out of the body.
+      act(() => result.current.editor.patch({ name: 'Renamed' }))
+      expect(result.current.editor.isDirty).toBe(true)
+      await submit(result.current.editor)
+      await flush()
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([{ name: 'Renamed' }])
+    })
+
+    it('lets an agent with no price be saved with the fields left empty', () => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.patch({ name: 'Renamed' }))
+      expect(result.current.editor.priceIsInvalid).toBe(false)
+      expect(result.current.editor.canSave).toBe(true)
+    })
+
+    it.each([
+      ['a negative value', typed('-1', '5')],
+      ['a non-numeric value', typed('abc', '5')],
+      ['a decimal comma', typed('1,5', '5')],
+      ['a half-typed exponent', typed('1e', '5')],
+      ['a value over the maximum', typed('1000000.01', '5')],
+      ['a positive value the ledger would store as free', typed('0.0004', '5')],
+      ['a value with more than 3 decimals', typed('2.0004', '5')],
+      ['only the input filled', typed('1', '')],
+      ['only the output filled', typed('', '1')],
+    ])('blocks the save for %s', (_name, prices) => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.patch({ prices }))
+      expect(result.current.editor.priceIsInvalid).toBe(true)
+      expect(result.current.editor.canSave).toBe(false)
+
+      const created = renderEditor()
+      act(() => created.result.current.editor.patch({ url: 'wss://agent.example.com', prices }))
+      expect(created.result.current.editor.priceIsInvalid).toBe(true)
+      expect(created.result.current.editor.canSave).toBe(false)
+    })
+
+    it('blocks emptying both fields of an agent that has a price; 0 is the way to zero it', async () => {
+      const { harness, result } = renderEditor(makeOrgAgent({ prices: { input: 2, output: 8, cacheRead: null } }))
+      act(() => result.current.editor.patch({ prices: typed('', '') }))
+      expect(result.current.editor.priceIsInvalid).toBe(true)
+      expect(result.current.editor.canSave).toBe(false)
+
+      act(() => result.current.editor.patch({ prices: typed('0', '0') }))
+      expect(result.current.editor.canSave).toBe(true)
+      await submit(result.current.editor)
+      await flush()
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([
+        { prices: { input: 0, output: 0, cacheRead: null } },
+      ])
+    })
+  })
+
+  describe('a Haystack pipeline', () => {
+    it('registers with a name, the connection and the pipeline, and no URL or prices', async () => {
+      const { harness, result } = renderEditor()
+      act(() => result.current.editor.patch({ source: 'haystack', name: ' HR Docs ' }))
+      expect(result.current.editor.canSave).toBe(false)
+      act(() =>
+        result.current.editor.patch({
+          haystack: { connectionId: 'conn-haystack', pipelineName: ' hr-rag ', pipelineId: 'p-1', files: true },
+          groupKeys: ['local:g1'],
+        }),
+      )
+      expect(result.current.editor.canSave).toBe(true)
+      await submit(result.current.editor)
+
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([
+        {
+          name: 'HR Docs',
+          category: 'sealed',
+          grants: [{ localGroupId: 'g1' }],
+          haystack: { connectionId: 'conn-haystack', pipelineName: 'hr-rag', pipelineId: 'p-1', files: true },
+        },
+      ])
+    })
+
+    it('opens a saved pipeline on its fields and sends the pipeline as one object when it changes', async () => {
+      const { harness, result } = renderEditor(makeHaystackAgent())
+      expect(result.current.editor.isHaystack).toBe(true)
+      expect(result.current.editor.draft.haystack.connectionId).toBe('conn-haystack')
+      expect(result.current.editor.isDirty).toBe(false)
+
+      act(() => result.current.editor.patch({ haystack: { ...result.current.editor.draft.haystack, files: false } }))
+      expect(result.current.editor.canSave).toBe(true)
+      await submit(result.current.editor)
+
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([
+        { haystack: { connectionId: 'conn-haystack', pipelineName: 'hr-rag', pipelineId: 'p-1', files: false } },
+      ])
+    })
+
+    it('cannot save without a pipeline ID', () => {
+      const { result } = renderEditor(makeHaystackAgent())
+      act(() => result.current.editor.patch({ haystack: { ...result.current.editor.draft.haystack, pipelineId: ' ' } }))
+      expect(result.current.editor.canSave).toBe(false)
+    })
   })
 
   it('needs a name to save a saved agent', () => {

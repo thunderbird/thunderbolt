@@ -422,6 +422,7 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
         settings,
         identity,
         user,
+        usageLimits: { auth, database },
         set,
         // Prompt and output share the window, so the cost is at most the whole window billed at the higher of the
         // two rates.

@@ -106,6 +106,29 @@ const capturingProfileSource = (builtinProvider: BuiltinProvider, probeUrl?: (ba
 }
 
 describe('buildBuiltinProfileModel', () => {
+  test('sends the profile API key through models.streamSimple to Anthropic', async () => {
+    const requests: Headers[] = []
+    const built = buildBuiltinProfileModel({
+      profileId: 'anthropic',
+      provider: 'anthropic',
+      modelId: firstCatalogModel('anthropic').id,
+      apiKey: 'sk-ant-fake',
+      fetchFn: async (_input, init) => {
+        requests.push(new Headers(init?.headers))
+        return new Response('event: message_stop\ndata: {"type":"message_stop"}\n\n', {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      },
+    })
+    const models = createModels()
+    models.setProvider(built.provider)
+    const context: Context = { messages: [{ role: 'user', content: 'hi', timestamp: 1 }] }
+    for await (const event of models.streamSimple(built.model, context, {})) {
+      if (event.type === 'error') throw new Error(event.error.errorMessage)
+    }
+    expect(requests[0]?.get('x-api-key')).toBe('sk-ant-fake')
+  })
+
   test('requires and honors an explicit API for unknown mixed-protocol Fireworks models', () => {
     const source = builtinModels()
     const fireworksModels = source.getModels('fireworks')

@@ -47,6 +47,12 @@ describe('app-version gate', () => {
       expect(isExempt('/v1/api/auth/scim/v2x', 'GET')).toBe(false)
     })
 
+    it('exempts the agent WebSocket upgrades, which browsers send without headers', () => {
+      expect(isExempt('/v1/haystack/ws', 'GET')).toBe(true)
+      expect(isExempt('/v1/org/agents/ws', 'GET')).toBe(true)
+      expect(isExempt('/v1/org/resources', 'GET')).toBe(false)
+    })
+
     it('does not exempt an arbitrary gated path', () => {
       expect(isExempt('/v1/inference', 'GET')).toBe(false)
     })

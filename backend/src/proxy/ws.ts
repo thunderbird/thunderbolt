@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import { createWsSessionGuard } from '@/auth/ws-bearer-auth'
+import { createWsTokenGuard, resolveWsToken } from '@/auth/ws-bearer-auth'
 import { isPrivateAddress } from '@/utils/url-validation'
 import { isBoundedWsJson } from '@/utils/ws-message'
 import { wsCarrierSubprotocol } from '@shared/ws-bearer'
@@ -23,8 +23,8 @@ export const wsCloseCodes = {
   internalError: 1011,
   /** Subprotocol parsing/encoding error or non-wss target. */
   invalidSubprotocol: 4002,
-  /** The target guard refused the user this target. The client treats 4003 as final. A target
-   *  other than `wss://` never gets this far: the upgrade answers it with a 400. */
+  /** A relay refused the user this target (the organization agent route does). The client treats 4003
+   *  as final. A target other than `wss://` never gets this far: the upgrade answers it with a 400. */
   forbidden: 4003,
   /** Pre-connect message queue exceeded byte or message budget. */
   queueOverflow: 4008,
@@ -44,7 +44,6 @@ export const classifyWsCloseCode = (code: number): ProxyErrorType | undefined =>
   if (code === wsCloseCodes.queueOverflow || code === wsCloseCodes.messageTooLarge) {
     return 'cap_exceeded'
   }
-  // Also a target guard that threw: the relay can't tell that close from an upstream failure.
   if (code === wsCloseCodes.internalError) {
     return 'upstream_5xx'
   }
@@ -142,7 +141,7 @@ type RelayState = {
   pending: Array<string | ArrayBuffer | Uint8Array>
   pendingBytes: number
   closing: boolean
-  guard: ReturnType<typeof createWsSessionGuard> | null
+  guard: ReturnType<typeof createWsTokenGuard> | null
 }
 
 /** Whether one more frame of `bytes` would push a pre-connect queue past its message or byte cap
@@ -161,17 +160,6 @@ const messageByteLength = (msg: string | ArrayBuffer | Uint8Array): number => {
 }
 
 const sharedEncoder = new TextEncoder()
-
-/**
- * Decides whether a signed-in user may dial a target, once per connect. A refusal closes with
- * `forbidden` and then runs `onRefused` (an audit write, say); its failure is logged and changes
- * nothing. A guard
- * that throws closes with `internalError`. Either way nothing is dialled.
- */
-export type RelayTargetGuard = (
-  userId: string,
-  targetUrl: string,
-) => Promise<{ allowed: true } | { allowed: false; onRefused: () => Promise<void> }>
 
 export type WsConnectArgs = { targetUrl: string; callerProtocols: string[] }
 
@@ -250,53 +238,24 @@ const openUpstream = (
   }
 }
 
-/**
- * Run the target guard. Fails closed: a guard that throws refuses with `internalError`. A refusal
- * closes before `onRefused` runs, so a slow or failing audit write can't hold the socket open.
- */
-const passesTargetGuard = async (
-  guard: RelayTargetGuard,
-  userId: string,
-  targetUrl: string,
-  refuse: (code: number, reason: string) => void,
-): Promise<boolean> => {
-  try {
-    const decision = await guard(userId, targetUrl)
-    if (decision.allowed) {
-      return true
-    }
-    refuse(wsCloseCodes.forbidden, 'forbidden')
-    await decision.onRefused().catch((error: unknown) => console.error('Relay refusal record failed', error))
-    return false
-  } catch (error) {
-    console.error('Relay target check failed', error)
-    refuse(wsCloseCodes.internalError, 'unavailable')
-    return false
-  }
-}
-
 /** Build the relay routes plugin. The websocket factory is injected so tests
  *  can stub the upstream connection.
  *
- *  Auth: browsers can't attach `Authorization` headers or cross-site cookies
- *  to `new WebSocket()`. We carry the same signed bearer token the REST channel
- *  uses as a `Sec-WebSocket-Protocol: thunderbolt.bearer.<token>` entry and
- *  validate it inside `open(ws)` (not `beforeHandle` — Elysia/Bun invokes
+ *  We validate the bearer or allowed-origin session cookie inside `open(ws)`
+ *  (not `beforeHandle` — Elysia/Bun invokes
  *  `beforeHandle` more than once per upgrade in some paths) via the identical
  *  Better Auth path (HMAC signature + DB session lookup). Anonymous users are
  *  rejected. The carrier `thunderbolt.v1` is echoed in `upgrade(...)`
  *  (idempotent header set); the bearer entry is never echoed so it doesn't land
  *  on `WebSocket.protocol` or in proxy logs. */
 export const createUniversalProxyWsRoutes = (options: {
-  /** Better Auth instance used to validate the bearer subprotocol. */
+  /** Better Auth instance used to validate the session. */
   auth: Auth
   /** Override the WebSocket constructor used to open the upstream connection.
    *  Defaults to `globalThis.WebSocket`. Tests inject an in-process stub. */
   wsFactory?: (url: string, protocols?: string[]) => WebSocket
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
-  /** Checked once per connect, after auth and before the dial. */
-  targetGuard?: RelayTargetGuard
 }) => {
   const { auth } = options
   const wsFactory = options.wsFactory ?? ((url, protocols) => new WebSocket(url, protocols))
@@ -378,14 +337,8 @@ export const createUniversalProxyWsRoutes = (options: {
         ws.close(code, reason)
       }
 
-      // Validate the bearer on open, then recheck the live session. The bearer rides
-      // a `thunderbolt.bearer.<token>` subprotocol entry (browsers can't set
-      // `Authorization` on `new WebSocket()`); it is verified via the same
-      // Better Auth path REST uses (HMAC + DB lookup). Anonymous users are
-      // rejected — they must never open a proxy WebSocket.
-      const data = ws.data as unknown as { request?: Request }
-      const subprotocolHeader = data.request?.headers.get('sec-websocket-protocol') ?? null
-      state.guard = createWsSessionGuard(auth, subprotocolHeader, refuse)
+      const token = await resolveWsToken(auth, ws.data.request)
+      state.guard = createWsTokenGuard(auth, token, refuse)
       const authorization = await state.guard.authorize()
       if (!authorization.ok) {
         if (!state.closing) {
@@ -420,22 +373,8 @@ export const createUniversalProxyWsRoutes = (options: {
         observedClose = null
       }
 
-      const refuseUnlessClosed = (code: number, reason: string) => {
-        if (!state.closing) {
-          refuse(code, reason)
-        }
-      }
-      if (
-        options.targetGuard &&
-        !(await passesTargetGuard(options.targetGuard, userId, targetUrl, refuseUnlessClosed))
-      ) {
-        state.guard.stop()
-        extras.observe()
-        return
-      }
-
       if (state.closing) {
-        // The client closed, or overflowed the queue, while the bearer or target check ran: log it, dial nothing.
+        // The client closed, or overflowed the queue, while the bearer check ran: log it, dial nothing.
         state.guard.stop()
         extras.observe()
         return

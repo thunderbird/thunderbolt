@@ -23,6 +23,8 @@
 import '@/testing-library'
 
 import { act } from '@testing-library/react'
+import { getInferenceQuotaWindow } from '@/lib/error-utils'
+import { usageLimitRefusal, usageLimitRpcCode } from '@shared/usage-limits'
 import type {
   Agent as AcpSdkAgent,
   CancelNotification,
@@ -41,9 +43,9 @@ import type {
 import { describe, expect, it } from 'bun:test'
 import { getClock } from '@/testing-library'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
-import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '@shared/agent-core/skills'
+import { buildWireSkillsMeta, thunderboltAcpMetaKey, type SkillDefinition } from '@shared/agent-core/skills'
 import type { AcpTransport } from './types'
-import { connectAcpAdapter, type AcpAdapterContext } from './acp-adapter'
+import { adaptCapabilities, connectAcpAdapter, type AcpAdapterContext } from './acp-adapter'
 import { sessionConfigKey, useSessionConfigStore } from './session-config-store'
 import { TransportTerminationError } from './termination'
 import type { AcpCommand } from './translators/acp-to-ai-sdk'
@@ -117,6 +119,7 @@ const buildFakeConnection = (
     loadSession?: boolean
     resume?: boolean
     skills?: boolean
+    queryOnly?: boolean
     /** Reject the resume/load call so a test exercises the tier fallthrough. */
     rejectResume?: boolean
     rejectLoad?: boolean
@@ -124,6 +127,8 @@ const buildFakeConnection = (
     rejectCancel?: boolean
     /** Reject prompt after its gate opens so transport-death mapping is observable. */
     rejectPrompt?: boolean
+    /** Reject prompt with this error (a JSON-RPC refusal, say) once its gate opens. */
+    promptError?: Error
   } = {},
 ) => {
   const calls = {
@@ -157,7 +162,7 @@ const buildFakeConnection = (
         agentCapabilities: {
           loadSession: opts.loadSession ?? false,
           sessionCapabilities: opts.resume ? { resume: {} } : {},
-          _meta: opts.skills ? skillsCapabilityMeta : undefined,
+          _meta: { [thunderboltAcpMetaKey]: { skills: opts.skills, queryOnly: opts.queryOnly } },
         },
       })
     }
@@ -179,6 +184,9 @@ const buildFakeConnection = (
     prompt = async (req: PromptRequest) => {
       calls.prompt.push(req)
       await promptGatePromise
+      if (opts.promptError) {
+        throw opts.promptError
+      }
       if (opts.rejectPrompt) {
         throw new Error('SDK connection aborted')
       }
@@ -265,6 +273,23 @@ const enabledSkills: SkillDefinition[] = [
     instruction: 'Extract decisions and action items.',
   },
 ]
+
+describe('connectAcpAdapter — transport inputs', () => {
+  it.each([
+    ['an org agent', 'sealed' as const, true],
+    ['a system agent', undefined, false],
+  ])('tells the transport whether %s is one an admin registered', async (_, orgCategory, expected) => {
+    const agent: Agent = { ...remoteAgent, type: 'managed-acp', isSystem: 1, orgCategory }
+    const seen: Array<boolean | undefined> = []
+    await connectAcpAdapter(agent, baseCtx(), {
+      openTransport: async (inputs) => {
+        seen.push(inputs.isAdminOrgAgent)
+        throw new Error('stop after the transport inputs')
+      },
+    }).catch(() => {})
+    expect(seen).toEqual([expected])
+  })
+})
 
 describe('connectAcpAdapter — handshake failure modes', () => {
   it('rejects after handshakeTimeoutMs when initialize never resolves and tears down the transport', async () => {
@@ -437,6 +462,41 @@ describe('connectAcpAdapter — handshake failure modes', () => {
     expect(chunks).toContain('[CLOSED]')
   })
 
+  it('maps a usage-limit refusal to the serialized 429 quota error', async () => {
+    const { transport } = buildFakeTransport()
+    const refusal = Object.assign(new Error('Monthly usage limit reached'), {
+      code: usageLimitRpcCode,
+      data: usageLimitRefusal,
+    })
+    const { FakeConnection, releasePrompts } = buildFakeConnection({ promptError: refusal })
+    const adapter = await connectAcpAdapter(remoteAgent, baseCtx(), {
+      openTransport: async () => transport,
+      ClientSideConnection: FakeConnection as never,
+    })
+    const response = await adapter.fetch(promptInit('over the limit'), threadCtx('over-limit'))
+    releasePrompts()
+    const errorText = (await readSse(response))
+      .flatMap((chunk) => chunk.split('\n'))
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice('data: '.length)) as { type: string; errorText?: string })
+      .find((part) => part.type === 'error')?.errorText
+
+    expect(getInferenceQuotaWindow(new Error(errorText))).toBe('month')
+  })
+
+  it('keeps other prompt errors as their message', async () => {
+    const { transport } = buildFakeTransport()
+    const { FakeConnection, releasePrompts } = buildFakeConnection({ promptError: new Error('boom') })
+    const adapter = await connectAcpAdapter(remoteAgent, baseCtx(), {
+      openTransport: async () => transport,
+      ClientSideConnection: FakeConnection as never,
+    })
+    const response = await adapter.fetch(promptInit('hi'), threadCtx('boom'))
+    releasePrompts()
+
+    expect((await readSse(response)).join('')).toContain('boom')
+  })
+
   it('folds resolved skill instructions into the prompt ahead of the user text', async () => {
     const { transport } = buildFakeTransport()
     const { FakeConnection, calls, releasePrompts } = buildFakeConnection()
@@ -478,6 +538,16 @@ describe('connectAcpAdapter — handshake failure modes', () => {
 
     const sent = calls.prompt[0]?.prompt?.[0] as { type: string; text: string }
     expect(sent.text).toBe('just a normal message')
+  })
+})
+
+describe('adaptCapabilities', () => {
+  it.each([true, false, undefined, 'true'])('reads queryOnly from capability metadata (%p)', (queryOnly) => {
+    const capabilities = adaptCapabilities({
+      protocolVersion: 1,
+      agentCapabilities: { _meta: { [thunderboltAcpMetaKey]: { queryOnly } } },
+    })
+    expect(capabilities.queryOnly).toBe(queryOnly === true)
   })
 })
 
@@ -759,6 +829,34 @@ describe('connectAcpAdapter — capability-aware continuity (resume / load / new
       await readSse(response)
     })
   }
+
+  it('sends only the quote and reply to a query-only agent even on a fresh session with history', async () => {
+    const { transport } = buildFakeTransport()
+    const { FakeConnection, calls, releasePrompts } = buildFakeConnection({ queryOnly: true })
+    const adapter = await connectAcpAdapter(remoteAgent, baseCtx(), {
+      openTransport: async () => transport,
+      ClientSideConnection: FakeConnection as never,
+      getEnabledSkills: async () => enabledSkills,
+    })
+    const init = {
+      body: JSON.stringify({
+        messages: [
+          { role: 'user', parts: [{ type: 'text', text: 'Earlier question' }] },
+          { role: 'assistant', parts: [{ type: 'text', text: 'Earlier answer' }] },
+          {
+            role: 'user',
+            parts: [
+              { type: 'data-quote', data: { text: 'Meeting notes' } },
+              { type: 'text', text: 'What changed?' },
+            ],
+          },
+        ],
+      }),
+    }
+    const context = threadCtx('query', { projectSection: 'Project instructions', skillInstructions: ['Summarize'] })
+    await drive(adapter, init, context, releasePrompts)
+    expect(calls.prompt[0].prompt).toEqual([{ type: 'text', text: '> Meeting notes\n\nWhat changed?' }])
+  })
 
   it('starts a new session without trying resume or load when no stored session id exists', async () => {
     const { transport } = buildFakeTransport()

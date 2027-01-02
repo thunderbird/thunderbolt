@@ -68,6 +68,9 @@ export const uniqueEmail = (prefix = 'member') => `${prefix}-${crypto.randomUUID
 
 export const uniqueName = (prefix: string) => `${prefix} ${crypto.randomUUID().slice(0, 8)}`
 
+/** Escapes text for use inside a RegExp, for accessible names that start with a user-chosen name. */
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 type StorageState = Awaited<ReturnType<Awaited<ReturnType<Browser['newContext']>>['storageState']>>
 
 export type AdminSession = { email: string; token: string; storageState: StorageState }

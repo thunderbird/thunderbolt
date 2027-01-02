@@ -15,13 +15,14 @@ import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { createAuth } from './auth'
 import {
-  createWsSessionGuard,
+  createWsTokenGuard,
   defaultWsSessionGuardTiming,
+  resolveWsToken,
   wsCloseAuthUnavailable,
   wsCloseUnauthorized,
   type WsSessionGuardTiming,
 } from './ws-bearer-auth'
-import { encodeWsBearer } from '@shared/ws-bearer'
+import { encodeWsBearer, wsBearerSubprotocolPrefix, wsCarrierSubprotocol } from '@shared/ws-bearer'
 
 // The production windows are 5s (poll) and 1s (cache). These keep their 5:1 ratio at two fifths of the length, so
 // the tests wait on real timers without spending seconds on each one and still leave room for a loaded runner.
@@ -29,10 +30,6 @@ const guardTiming: WsSessionGuardTiming = { pollMs: 2_000, cacheMs: 400 }
 const pastCacheMs = guardTiming.cacheMs + 20
 const justBeforeTickMs = guardTiming.pollMs - 320
 const pastTickMs = guardTiming.pollMs + 200
-
-type GuardAuth = Parameters<typeof createWsSessionGuard>[0]
-const createFastGuard = (auth: GuardAuth, header: string | null, reject: (code: number, reason: string) => void) =>
-  createWsSessionGuard(auth, header, reject, guardTiming)
 
 describe('authoritative session lookup', () => {
   it('keeps the production timing at a 5s poll and a 1s cache', () => {
@@ -89,13 +86,68 @@ describe('authoritative session lookup', () => {
     return { userId, sessionId, deviceId, token: signTestToken(token) }
   }
 
+  /** A browser upgrade with a signed session cookie among unrelated cookies. */
+  const cookieUpgrade = async (token: string) => {
+    const { authCookies } = await auth.$context
+    const settings = settingsModule.getSettings()
+    return new Request(settings.betterAuthUrl, {
+      headers: {
+        origin: settingsModule.getCorsOriginsList(settings)[0],
+        cookie: `other=1; ${authCookies.sessionToken.name}=${encodeURIComponent(token)}; last=2`,
+        'sec-websocket-protocol': wsCarrierSubprotocol,
+      },
+    })
+  }
+
+  // `http://localhost:8000` is the backend's own origin: Better Auth trusts it, CORS_ORIGINS does not.
+  it.each([null, 'https://untrusted.example', 'http://localhost:8000', 'http://localhost:1420/path'])(
+    'closes a cookie-only upgrade with Origin %s as unauthorized',
+    async (origin) => {
+      const seeded = await seedSession()
+      await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
+      const request = await cookieUpgrade(seeded.token)
+      if (origin) {
+        request.headers.set('origin', origin)
+      } else {
+        request.headers.delete('origin')
+      }
+      const closes: number[] = []
+      const guard = createWsTokenGuard(auth, await resolveWsToken(auth, request), (code) => closes.push(code))
+      try {
+        expect(await guard.authorize()).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
+        expect(closes).toEqual([wsCloseUnauthorized])
+      } finally {
+        guard.stop()
+      }
+    },
+  )
+
+  it('rejects an anonymous session cookie even from an allowed origin', async () => {
+    const request = await cookieUpgrade((await seedSession()).token)
+    const token = await resolveWsToken(auth, request)
+    expect(token).not.toBeNull()
+    const guard = createWsTokenGuard(auth, token, () => {})
+    try {
+      expect(await guard.authorize()).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
+    } finally {
+      guard.stop()
+    }
+  })
+
+  it('uses the offered bearer and never falls back to a cookie for a malformed offer', async () => {
+    const request = await cookieUpgrade('cookie')
+    const offer = `${wsCarrierSubprotocol}, ${wsBearerSubprotocolPrefix}`
+    request.headers.set('sec-websocket-protocol', offer + encodeWsBearer('explicit'))
+    expect(await resolveWsToken(auth, request)).toBe('explicit')
+    request.headers.set('sec-websocket-protocol', offer)
+    expect(await resolveWsToken(auth, request)).toBeNull()
+  })
+
   it('rechecks a live bearer against the database after revocation', async () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
     const closes: number[] = []
-    const guard = createFastGuard(auth, `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`, (code) =>
-      closes.push(code),
-    )
+    const guard = createWsTokenGuard(auth, seeded.token, (code) => closes.push(code), guardTiming)
     try {
       expect(await guard.check()).toBe(true)
       await db.delete(session).where(eq(session.id, seeded.sessionId))
@@ -112,7 +164,7 @@ describe('authoritative session lookup', () => {
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000)
     await db.update(session).set({ expiresAt }).where(eq(session.id, seeded.sessionId))
-    const guard = createFastGuard(auth, `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`, () => {})
+    const guard = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
     try {
       expect(await guard.check()).toBe(true)
       expect(await guard.check()).toBe(true)
@@ -129,9 +181,8 @@ describe('authoritative session lookup', () => {
   it('reads each handshake freshly while sharing frame validation across sockets with one bearer', async () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
-    const header = `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`
-    const first = createFastGuard(auth, header, () => {})
-    const second = createFastGuard(auth, header, () => {})
+    const first = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
+    const second = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
     try {
       queries.length = 0
       const opened = await Promise.all([first.authorize(), second.authorize()])
@@ -149,13 +200,18 @@ describe('authoritative session lookup', () => {
     }
   })
 
-  it('rejects a new handshake immediately after revocation and closes the existing socket', async () => {
+  it('rejects a new bearer handshake after revocation and closes the socket opened by cookie', async () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
-    const header = `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`
+    const request = await cookieUpgrade(seeded.token)
     const closes: number[] = []
-    const first = createFastGuard(auth, header, (code) => closes.push(code))
-    const second = createFastGuard(auth, header, () => {})
+    const first = createWsTokenGuard(
+      auth,
+      await resolveWsToken(auth, request),
+      (code) => closes.push(code),
+      guardTiming,
+    )
+    const second = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
     try {
       expect(await first.authorize()).toMatchObject({ ok: true })
       await db.delete(session).where(eq(session.id, seeded.sessionId))
@@ -179,15 +235,14 @@ describe('authoritative session lookup', () => {
       }
       return revoked ? null : { user: { id: 'test-user', isAnonymous: false }, session: {} }
     })
-    const header = `thunderbolt.bearer.${encodeWsBearer('test-token')}`
     const closes: number[] = []
-    const first = createFastGuard(fakeAuth, header, (code) => closes.push(code))
+    const first = createWsTokenGuard(fakeAuth, 'test-token', (code) => closes.push(code), guardTiming)
     try {
       expect(await first.authorize()).toMatchObject({ ok: true })
       await Bun.sleep(pastCacheMs)
       const pendingFrame = first.check()
       revoked = true
-      const second = createFastGuard(fakeAuth, header, () => {})
+      const second = createWsTokenGuard(fakeAuth, 'test-token', () => {}, guardTiming)
       try {
         const handshake = second.authorize()
         await Promise.resolve()
@@ -211,11 +266,10 @@ describe('authoritative session lookup', () => {
     const live = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, revoked.userId))
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, live.userId))
-    const header = `thunderbolt.bearer.${encodeWsBearer(revoked.token)}`
     const closes: number[] = []
-    const first = createFastGuard(auth, header, (code) => closes.push(code))
-    const second = createFastGuard(auth, header, (code) => closes.push(code))
-    const other = createFastGuard(auth, `thunderbolt.bearer.${encodeWsBearer(live.token)}`, () => {})
+    const first = createWsTokenGuard(auth, revoked.token, (code) => closes.push(code), guardTiming)
+    const second = createWsTokenGuard(auth, revoked.token, (code) => closes.push(code), guardTiming)
+    const other = createWsTokenGuard(auth, live.token, () => {}, guardTiming)
     try {
       expect(await first.authorize()).toMatchObject({ ok: true })
       expect(await second.authorize()).toMatchObject({ ok: true })
@@ -250,9 +304,7 @@ describe('authoritative session lookup', () => {
       return revoked ? null : { user: { id: 'test-user', isAnonymous: false }, session: {} }
     })
     const closes: number[] = []
-    const guard = createFastGuard(fakeAuth, `thunderbolt.bearer.${encodeWsBearer('test-token')}`, (code) =>
-      closes.push(code),
-    )
+    const guard = createWsTokenGuard(fakeAuth, 'test-token', (code) => closes.push(code), guardTiming)
     try {
       expect(await guard.authorize()).toMatchObject({ ok: true })
       await Bun.sleep(justBeforeTickMs)
@@ -276,12 +328,11 @@ describe('authoritative session lookup', () => {
   it('removes the last socket guard so a later socket cannot reuse its cached result', async () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
-    const header = `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`
-    const first = createFastGuard(auth, header, () => {})
+    const first = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
     expect(await first.authorize()).toMatchObject({ ok: true })
     first.stop()
     await db.delete(session).where(eq(session.id, seeded.sessionId))
-    const later = createFastGuard(auth, header, () => {})
+    const later = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
     try {
       expect(await later.authorize()).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
     } finally {
@@ -295,10 +346,9 @@ describe('authoritative session lookup', () => {
   it('keeps live sockets open when a new handshake cannot reach the database', async () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
-    const header = `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`
     const closes: number[] = []
-    const first = createFastGuard(auth, header, (code) => closes.push(code))
-    const second = createFastGuard(auth, header, (code) => closes.push(code))
+    const first = createWsTokenGuard(auth, seeded.token, (code) => closes.push(code), guardTiming)
+    const second = createWsTokenGuard(auth, seeded.token, (code) => closes.push(code), guardTiming)
     const consoleSpy = spyOn(console, 'error').mockImplementation(() => {})
     const querySpy = spyOn(client, 'query')
     try {
@@ -319,9 +369,7 @@ describe('authoritative session lookup', () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
     const closes: number[] = []
-    const guard = createFastGuard(auth, `thunderbolt.bearer.${encodeWsBearer(seeded.token)}`, (code) =>
-      closes.push(code),
-    )
+    const guard = createWsTokenGuard(auth, seeded.token, (code) => closes.push(code), guardTiming)
     const consoleSpy = spyOn(console, 'error').mockImplementation(() => {})
     const querySpy = spyOn(client, 'query')
     try {
@@ -344,11 +392,10 @@ describe('authoritative session lookup', () => {
   it('shares one group across the encodings Better Auth accepts for the same bearer', async () => {
     const seeded = await seedSession()
     await db.update(user).set({ isAnonymous: false }).where(eq(user.id, seeded.userId))
-    const headerFor = (token: string) => `thunderbolt.bearer.${encodeWsBearer(token)}`
     const percentEncodedFirstChar = `%${seeded.token.charCodeAt(0).toString(16)}${seeded.token.slice(1)}`
-    const first = createFastGuard(auth, headerFor(seeded.token), () => {})
+    const first = createWsTokenGuard(auth, seeded.token, () => {}, guardTiming)
     const variants = [` ${seeded.token}`, `\t${seeded.token}`, `${seeded.token} `, percentEncodedFirstChar].map(
-      (token) => createFastGuard(auth, headerFor(token), () => {}),
+      (token) => createWsTokenGuard(auth, token, () => {}, guardTiming),
     )
     try {
       expect(await first.authorize()).toMatchObject({ ok: true })

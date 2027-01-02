@@ -6,8 +6,8 @@ import { useQueries } from '@tanstack/react-query'
 import type { StatusState } from '@/components/status-indicator'
 import type { ProviderDefinition } from '@/providers/registry'
 import type {
+  OrgAdminCreatableProviderType,
   OrgConnectionStops,
-  OrgCreatableProviderType,
   OrgMcpServer,
   OrgProviderConnection,
   RemovedOrgConnection,
@@ -26,7 +26,7 @@ export type OrgConnectionsPanel =
   | { kind: 'new-mcp' }
   | {
       kind: 'provider'
-      definition: ProviderDefinition<OrgCreatableProviderType> | undefined
+      definition: ProviderDefinition<OrgAdminCreatableProviderType> | undefined
       connection?: OrgProviderConnection
     }
   | { kind: 'mcp'; server: OrgMcpServer }

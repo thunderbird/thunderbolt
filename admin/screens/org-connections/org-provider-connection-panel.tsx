@@ -19,7 +19,7 @@ import { providerDisplayName } from '@/settings/connections/display'
 import { ProviderConnectionSummary } from '@/settings/connections/provider-connection-summary'
 import {
   orgConnectionTakesNoKey,
-  type OrgCreatableProviderType,
+  type OrgAdminCreatableProviderType,
   type OrgProviderConnection,
 } from '@shared/org-connections'
 import { adminQueryKeys } from '../../api/query-keys'
@@ -28,9 +28,8 @@ import { LabelTooltip } from '../../components/form-field'
 import { InlineError } from '../../components/inline-error'
 import { type ItemAction, ItemActionsMenu } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
-import { newConnectionItemId, providerConnectionItemId } from './org-connection-ids'
+import { newConnectionItemId, newProviderConnectionItemId, providerConnectionItemId } from './org-connection-ids'
 import { providerTestMutationOutcome } from './org-connection-test-copy'
-import { OrgDeploymentPipelines } from './org-deployment-pipelines'
 import { getOrgProviderDefinition } from './org-provider-definitions'
 import { useOrgDeploymentConnectionForm } from './use-org-deployment-connection-form'
 import { useOrgProviderConnectionForm } from './use-org-provider-connection-form'
@@ -98,7 +97,7 @@ const OrgProviderConnectionView = ({
   page: ResourcePageState
   connection: OrgProviderConnection
   /** The provider's definition when admins can create it: only then can it be edited or tested. */
-  creatable: ProviderDefinition<OrgCreatableProviderType> | undefined
+  creatable: ProviderDefinition<OrgAdminCreatableProviderType> | undefined
 }) => {
   const { i18n, t } = useLingui()
   const api = useAdminApi()
@@ -106,7 +105,7 @@ const OrgProviderConnectionView = ({
   const [isRemovingKey, setIsRemovingKey] = useState(false)
   const definition = getOrgProviderDefinition(connection.provider)
   const test = useMutation({
-    mutationFn: (provider: OrgCreatableProviderType) =>
+    mutationFn: (provider: OrgAdminCreatableProviderType) =>
       api.orgConnections.test({ provider, connectionId: connection.id }),
   })
   const removeKey = useMutation({
@@ -137,6 +136,11 @@ const OrgProviderConnectionView = ({
       <ProviderConnectionSummary
         connection={{ provider: connection.provider, url: connection.url }}
         definition={definition}
+        onAddApiKey={
+          connection.provider === 'haystack'
+            ? () => page.requestSelect(newProviderConnectionItemId('haystack'))
+            : undefined
+        }
       />
       <DetailDivider />
       <section className="flex shrink-0 flex-col gap-2">
@@ -164,7 +168,6 @@ const OrgProviderConnectionView = ({
           />
         </div>
       )}
-      {isDeployment && connection.provider === 'haystack' && <OrgDeploymentPipelines />}
       <ConfirmActionDialog
         open={isRemovingKey}
         title={t`Remove the key from ${connection.name}?`}
@@ -193,7 +196,7 @@ const OrgProviderConnectionForm = ({
   connection,
 }: {
   page: ResourcePageState
-  definition: ProviderDefinition<OrgCreatableProviderType>
+  definition: ProviderDefinition<OrgAdminCreatableProviderType>
   connection?: OrgProviderConnection
 }) => {
   const { i18n, t } = useLingui()
@@ -220,7 +223,7 @@ const OrgProviderConnectionForm = ({
   )
 }
 
-/** The edit form of a deployment connection: a read-only name and workspace, its URL where the env gave one, and its key. */
+/** The edit form of a deployment connection: a read-only name, its URL where the env gave one, and its key. */
 const OrgDeploymentConnectionForm = ({
   page,
   connection,
@@ -235,7 +238,6 @@ const OrgDeploymentConnectionForm = ({
   })
   const { t } = useLingui()
   const storedKeyLabel = useStoredKeyLabel(connection.credential)
-  const workspace = 'workspace' in connection.config ? connection.config.workspace : undefined
   return (
     <DetailPanel title={t`Edit Connection`} onClose={page.close}>
       <div className="flex flex-col gap-2">
@@ -244,14 +246,6 @@ const OrgDeploymentConnectionForm = ({
         </Label>
         <Input id="deployment-connection-name" value={connection.name} readOnly disabled />
       </div>
-      {workspace !== undefined && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="deployment-connection-workspace">
-            <Trans>Workspace</Trans>
-          </Label>
-          <Input id="deployment-connection-workspace" value={workspace} readOnly disabled />
-        </div>
-      )}
       <ProviderConnectionFormView
         state={state}
         connection={connection}
@@ -276,7 +270,7 @@ export const OrgProviderConnectionPanel = ({
 }: {
   page: ResourcePageState
   /** Undefined for a provider admins can't create, which has a view but no form. */
-  definition: ProviderDefinition<OrgCreatableProviderType> | undefined
+  definition: ProviderDefinition<OrgAdminCreatableProviderType> | undefined
   connection?: OrgProviderConnection
 }) => {
   if (connection && !page.isEditing) {

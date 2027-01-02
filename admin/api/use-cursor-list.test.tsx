@@ -86,6 +86,35 @@ describe('useCursorList', () => {
     expect(result.current.items).toEqual(['a', 'b'])
   })
 
+  it('flags the previous key items kept on screen while a new key loads', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { result, rerender } = renderHook(
+      ({ q }: { q: string }) =>
+        useCursorList({
+          queryKey: ['admin', 'test', q],
+          fetchPage: async () => {
+            if (q === 'next') {
+              await gate
+            }
+            return { items: [q], nextCursor: null }
+          },
+        }),
+      { wrapper: createWrapper().wrapper, initialProps: { q: 'first' } },
+    )
+    await flush()
+    expect(result.current).toMatchObject({ items: ['first'], isPlaceholderData: false })
+
+    rerender({ q: 'next' })
+    expect(result.current).toMatchObject({ items: ['first'], isPlaceholderData: true })
+
+    release()
+    await flush()
+    expect(result.current).toMatchObject({ items: ['next'], isPlaceholderData: false })
+  })
+
   it('never shares a cache entry with a plain query on the same key, and refreshes with it', async () => {
     const { client, wrapper } = createWrapper()
     let version = 1

@@ -20,7 +20,7 @@ const custom: OrgProviderConnection = {
   enabled: true,
   credential: { set: true, last4: 'WXYZ' },
   config: {},
-  stops: { features: [], models: [] },
+  stops: { features: [], models: [], agents: [] },
   createdAt: '2026-11-30T12:00:00.000Z',
   updatedAt: '2026-11-30T12:00:00.000Z',
 }
@@ -77,6 +77,22 @@ describe('useOrgProviderConnectionForm', () => {
       }),
     ])
     expect(onSaved).toHaveBeenCalledWith('conn-1')
+  })
+
+  it('creates a Haystack workspace with its URL and no key, and tests the draft URL', async () => {
+    const { result, harness } = renderForm('haystack')
+    expect(result.current.state.keyOptional).toBe(true)
+    expect(result.current.state.valid).toBe(false)
+    type(result, 'url', 'https://api.cloud.deepset.ai/api/v1/workspaces/docs')
+    expect(result.current.state.valid).toBe(true)
+    act(() => result.current.test.run())
+    await flush()
+    act(() => result.current.state.submit())
+    await flush()
+    expect(adminRequests(harness.requests).map((request) => request.body)).toEqual([
+      { provider: 'haystack', url: 'https://api.cloud.deepset.ai/api/v1/workspaces/docs' },
+      { provider: 'haystack', name: 'Haystack', url: 'https://api.cloud.deepset.ai/api/v1/workspaces/docs' },
+    ])
   })
 
   it('edits a name without sending the key it keeps', async () => {

@@ -41,6 +41,12 @@ export const supportsWireSkills = (meta: AcpMeta): boolean => {
   return isRecord(thunderbolt) && thunderbolt.skills === true
 }
 
+/** Detect agents that use the prompt text as a search query. */
+export const isQueryOnly = (meta: AcpMeta): boolean => {
+  const thunderbolt = meta?.[thunderboltAcpMetaKey]
+  return isRecord(thunderbolt) && thunderbolt.queryOnly === true
+}
+
 /**
  * Build ACP session metadata containing full skill definitions.
  *

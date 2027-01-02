@@ -42,10 +42,10 @@ export type GroupView = {
   source: GroupSource
 }
 
-const groupNotFound = () => new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
+export const groupNotFound = () => new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
 
 /** The join that keeps a SCIM group only while its connection is the org's and still provisioning. */
-const liveScimConnection = () =>
+export const liveScimConnection = () =>
   and(
     eq(identityConnection.scimConnectionId, scimGroup.connectionId),
     eq(identityConnection.orgId, getCurrentOrganizationId()),
@@ -75,7 +75,8 @@ export const findGroup = async (database: QueryableDatabase, groupId: string) =>
   throw groupNotFound()
 }
 
-const findMembershipId = async (database: QueryableDatabase, userId: string) => {
+/** The member's membership id in the current org, else a 404 `MEMBER_NOT_FOUND`. */
+export const findMembershipId = async (database: QueryableDatabase, userId: string) => {
   const [row] = await database
     .select({ id: orgMembership.id })
     .from(orgMembership)
@@ -334,7 +335,10 @@ export const listGroupMembers = async (
   return toPage(rows, limit, (row) => [row.email])
 }
 
-/** The groups of each membership, both kinds, by name. Synced ones only while their connection provisions. */
+/**
+ * The groups of each membership, both kinds, by name. Synced ones only while their connection provisions and the
+ * member's SCIM record on it is active.
+ */
 export const groupsOfMemberships = async (database: QueryableDatabase, membershipIds: string[]) => {
   const orgId = getCurrentOrganizationId()
   const [local, synced] = await Promise.all([
@@ -351,7 +355,8 @@ export const groupsOfMemberships = async (database: QueryableDatabase, membershi
         connectionId: identityConnection.id,
       })
       .from(scimGroupMember)
-      .innerJoin(scimUser, eq(scimUser.id, scimGroupMember.scimUserId))
+      // As in `loadMemberGroups`, which grants and the usage limit read.
+      .innerJoin(scimUser, and(eq(scimUser.id, scimGroupMember.scimUserId), eq(scimUser.active, true)))
       .innerJoin(orgMembership, and(eq(orgMembership.userId, scimUser.userId), eq(orgMembership.orgId, orgId)))
       .innerJoin(scimGroup, eq(scimGroup.id, scimGroupMember.groupId))
       .innerJoin(identityConnection, liveScimConnection())

@@ -25,7 +25,6 @@ import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { insertTestUsers } from '@/test-utils/identity'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
-import { encodeWsBearer, wsBearerSubprotocolPrefix } from '@shared/ws-bearer'
 import { createScimClient, keycloakUser, type ScimClient, uniqueSuffix } from '@/test-utils/scim'
 import { getCurrentAdapter, runWithTransaction } from '@better-auth/core/context'
 import { beforeAll, describe, expect, it } from 'bun:test'
@@ -177,13 +176,13 @@ describe('SCIM lifecycle', () => {
   it('closes the WebSocket of a deactivated member', async () => {
     const { scim } = await newConnection()
     const { scimId, email } = await provision(scim)
-    const subprotocols = `thunderbolt.v1, ${wsBearerSubprotocolPrefix}${encodeWsBearer(await signIn(email))}`
-    expect(await authorizeWsBearer(auth, subprotocols)).toMatchObject({ ok: true })
+    const bearer = await signIn(email)
+    expect(await authorizeWsBearer(auth, bearer)).toMatchObject({ ok: true })
 
     await deactivate(scim, scimId)
 
     // What the socket guard polls every few seconds; a refusal closes the socket.
-    expect(await authorizeWsBearer(auth, subprotocols)).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
+    expect(await authorizeWsBearer(auth, bearer)).toMatchObject({ ok: false, closeCode: wsCloseUnauthorized })
   })
 
   it.each(['active:false', 'DELETE'] as const)(

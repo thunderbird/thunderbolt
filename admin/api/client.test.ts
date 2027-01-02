@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { createClient } from '@/lib/http'
+import { orgPolicyDefaults } from '@shared/org-policies'
 import { describe, expect, it, mock } from 'bun:test'
 import { AdminApiError, createAdminApi } from './client'
 
@@ -44,7 +45,7 @@ describe('createAdminApi', () => {
   })
 
   it('reads and changes the org policies', async () => {
-    const policies = { personal_models_allowed: false, personal_agents_allowed: true, builtin_agent_allowed: true }
+    const policies = { ...orgPolicyDefaults, personal_models_allowed: false }
     const { api, requests } = setup({ body: policies })
     expect(await api.orgPolicies.get()).toEqual(policies)
     expect(await api.orgPolicies.update({ personal_models_allowed: false })).toEqual(policies)
@@ -84,9 +85,8 @@ describe('createAdminApi', () => {
     await api.orgAgents.listForLocalGroup('g1')
     await api.orgAgents.listForMember('u1')
     await api.orgAgents.listForConnection('c1')
-    await api.orgAgents.listOpenAccess()
 
-    const [list, create, update, probe, forGroup, forMember, forConnection, openAccess] = requests
+    const [list, create, update, probe, forGroup, forMember, forConnection] = requests
     expect(list.url).toBe('http://backend.test/v1/admin/org-agents')
     expect(create.method).toBe('POST')
     expect(await create.json()).toEqual({
@@ -102,7 +102,6 @@ describe('createAdminApi', () => {
     expect(forGroup.url).toBe('http://backend.test/v1/admin/org-agents/grants?localGroupId=g1')
     expect(forMember.url).toBe('http://backend.test/v1/admin/org-agents/member-access/u1')
     expect(forConnection.url).toBe('http://backend.test/v1/admin/org-agents/grants?identityConnectionId=c1')
-    expect(openAccess.url).toBe('http://backend.test/v1/admin/org-agents/open-access')
   })
 
   it('removes an org agent with a DELETE', async () => {
@@ -205,6 +204,24 @@ describe('createAdminApi', () => {
     await api.auditEvents.list({ q: 'ada', qActions: [] })
     expect(new URL(requests[0].url).searchParams.get('qActions')).toBe('auth.sign_in,auth.sign_out')
     expect(new URL(requests[1].url).searchParams.has('qActions')).toBe(false)
+  })
+
+  it('reads usage events as a page and the totals under the same filters', async () => {
+    const filter = { userId: 'u1', from: '2026-11-01T00:00:00.000Z' }
+    const events = setup({ body: { events: [{ id: 'x1' }], nextCursor: 'n' } })
+    expect(await events.api.usage.events({ ...filter, cursor: 'c1' })).toMatchObject({
+      items: [{ id: 'x1' }],
+      nextCursor: 'n',
+    })
+    const totals = setup({ body: { turns: 2, inputTokens: 3, outputTokens: 4, costNanoUsd: '5' } })
+    expect(await totals.api.usage.totals(filter)).toMatchObject({ turns: 2, costNanoUsd: '5' })
+
+    const eventsUrl = new URL(events.requests[0].url)
+    expect(eventsUrl.pathname).toBe('/v1/admin/usage-events')
+    expect([eventsUrl.searchParams.get('userId'), eventsUrl.searchParams.get('cursor')]).toEqual(['u1', 'c1'])
+    const totalsUrl = new URL(totals.requests[0].url)
+    expect(totalsUrl.pathname).toBe('/v1/admin/usage-totals')
+    expect(totalsUrl.searchParams.get('from')).toBe(filter.from)
   })
 
   it('returns audit events and link reviews as pages', async () => {

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { clearSettingsCache } from '@/config/settings'
-import { auditEvent, orgModel, orgProviderConnection, orgSecret, user } from '@/db/schema'
+import { auditEvent, orgAgent, orgModel, orgProviderConnection, orgSecret, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
 import { deploymentDefaultUrls, seedDeploymentConnection } from '@/test-utils/deployment-connections'
@@ -99,6 +99,105 @@ describe('org provider connections', () => {
         metadata: { name: 'OpenAI', provider: 'openai', credential: 'set' },
       },
     ])
+  })
+
+  describe('Haystack workspaces', () => {
+    const workspaceUrl = 'https://example.test/api/v1/workspaces/docs'
+    const input = { provider: 'haystack', name: 'Docs', actorId, url: workspaceUrl }
+
+    it('binds an optional workspace key to the selected URL', async () => {
+      const { id, credential, stops } = await createOrgProviderConnection(db, input, deps)
+      expect(credential).toEqual({ set: false })
+      expect(stops).toEqual({ features: [], models: [], agents: [] })
+      await updateOrgProviderConnection(db, { id, actorId, apiKey: key }, deps)
+      const url = 'https://example.test/other'
+      expect(await thrown(() => updateOrgProviderConnection(db, { id, actorId, url }, deps))).toMatchObject({
+        statusCode: 409,
+        body: { code: 'ORG_SECRET_URL_CHANGED' },
+      })
+      expect(await updateOrgProviderConnection(db, { id, actorId, url, apiKey: null }, deps)).toMatchObject({
+        url,
+        credential: { set: false },
+      })
+    })
+
+    it('refuses a private host, a missing URL, and a URL with credentials or a query', async () => {
+      const privateDns: DnsLookup = async () => [{ address: '10.0.0.1', family: 4 }]
+      expect(await thrown(() => createOrgProviderConnection(db, input, { dnsLookup: privateDns }))).toMatchObject({
+        statusCode: 400,
+        body: { code: 'ORG_URL_BLOCKED' },
+      })
+      expect(await thrown(() => createOrgProviderConnection(db, { ...input, url: undefined }, deps))).toMatchObject({
+        statusCode: 422,
+        body: { code: 'ORG_INVALID_REQUEST' },
+      })
+      for (const url of ['https://user:pass@example.test/ws', `${workspaceUrl}?token=x`, 'http://example.test/ws']) {
+        expect(await thrown(() => createOrgProviderConnection(db, { ...input, url }, deps))).toBeInstanceOf(Error)
+      }
+      expect(await db.select().from(orgProviderConnection)).toEqual([])
+    })
+
+    it('keeps the strict URL rules on an update, since its pipeline calls go through the strict guard', async () => {
+      const { id } = await createOrgProviderConnection(db, input, deps)
+      expect(
+        await thrown(() => updateOrgProviderConnection(db, { id, actorId, url: 'http://10.0.0.7:8080' }, deps)),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
+      const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
+      const url = 'https://pipelines.example.com'
+      expect(
+        await thrown(() => updateOrgProviderConnection(db, { id, actorId, url }, { dnsLookup: privateDns })),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+    })
+
+    it('lists the live admin agents on the workspace as what stops', async () => {
+      const { id } = await createOrgProviderConnection(db, input, deps)
+      const config = { pipelineName: 'p', pipelineId: 'u', supportedContent: { text: true, files: false } }
+      const orgId = getCurrentOrganizationId()
+      await db.insert(orgAgent).values([
+        { id: 'b', orgId, name: 'Beta', providerConnectionId: id, config },
+        { id: 'a', orgId, name: 'Alpha', providerConnectionId: id, config },
+        { id: 'gone', orgId, name: 'Gone', providerConnectionId: id, config, deletedAt: new Date() },
+      ])
+      expect((await getOrgProviderConnection(db, id)).stops).toEqual({
+        features: [],
+        models: [],
+        agents: ['Alpha', 'Beta'],
+      })
+    })
+
+    it('never offers or restores a removed deployment Haystack row', async () => {
+      const id = crypto.randomUUID()
+      await db.insert(orgProviderConnection).values({
+        id,
+        orgId: getCurrentOrganizationId(),
+        provider: 'haystack',
+        name: 'Old',
+        url: 'https://haystack.example.com/',
+        origin: 'deployment',
+        deletedAt: new Date(),
+      })
+      expect(await listRemovedOrgConnections(db)).toEqual([])
+      expect(await thrown(() => createOrgProviderConnection(db, { ...input, restoreId: id }, deps))).toMatchObject({
+        statusCode: 404,
+        body: { code: 'ORG_CONNECTION_NOT_FOUND' },
+      })
+    })
+
+    it('tests a draft at /pipelines, with a bearer key or none', async () => {
+      const seen: { url: string; authorization: string | null }[] = []
+      const fetchFn = (async (request: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        seen.push({ url: String(request), authorization: new Headers(init?.headers).get('authorization') })
+        return Response.json({ data: [] })
+      }) as typeof fetch
+      const upstream = { fetchFn, dnsLookup: publicDns }
+      const draft = { provider: 'haystack' as const, url: workspaceUrl }
+      expect(await testOrgProviderConnection(db, { ...draft, apiKey: key }, upstream)).toEqual({ ok: true })
+      expect(await testOrgProviderConnection(db, draft, upstream)).toEqual({ ok: true })
+      expect(seen).toEqual([
+        { url: 'https://1.2.3.4/api/v1/workspaces/docs/pipelines', authorization: `Bearer ${key}` },
+        { url: 'https://1.2.3.4/api/v1/workspaces/docs/pipelines', authorization: null },
+      ])
+    })
   })
 
   it('keeps a custom URL as entered, trailing slash included, and takes no key', async () => {
@@ -459,6 +558,17 @@ describe('org provider connections', () => {
       expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
     })
 
+    it('never lends its saved URL to a typed-key test of another provider', async () => {
+      const { id } = await createOllama()
+      const { seen, upstream } = dialled()
+      const input = { provider: 'haystack', connectionId: id, url: ollamaUrl, apiKey: otherKey }
+      expect(await thrown(() => testOrgProviderConnection(db, input, upstream))).toMatchObject({
+        statusCode: 422,
+        body: { code: 'ORG_INVALID_REQUEST' },
+      })
+      expect(seen).toEqual([])
+    })
+
     it('can be tested before it is saved', async () => {
       const { seen, upstream } = dialled()
       expect(
@@ -579,7 +689,7 @@ describe('org provider connections', () => {
       expect(await storedKey(id)).toEqual([{ value: otherKey, boundUrl: 'https://proxy.example.com/' }])
     })
 
-    it('refuses a name, a URL where the env gave none, and clearing a key on anything but Haystack', async () => {
+    it('refuses a name, a URL where the env gave none, and clearing a key on a deployment connection', async () => {
       const anthropic = await seedDeploymentConnection(db, { provider: 'anthropic', key })
       const exa = await seedDeploymentConnection(db, { provider: 'exa', key })
       expect(await thrown(() => update(anthropic, { name: 'Renamed' }))).toMatchObject({
@@ -594,27 +704,6 @@ describe('org provider connections', () => {
         statusCode: 422,
         body: { code: 'ORG_SECRET_REQUIRED' },
       })
-
-      const haystack = await seedDeploymentConnection(db, { provider: 'haystack', key })
-      expect((await update(haystack, { apiKey: null })).credential).toEqual({ set: false })
-    })
-
-    it('keeps Haystack on the strict URL rules, since its pipeline calls go through the strict guard', async () => {
-      const haystack = await seedDeploymentConnection(db, { provider: 'haystack', key })
-      expect(await thrown(() => update(haystack, { url: 'http://10.0.0.7:8080' }))).toMatchObject({
-        statusCode: 400,
-        body: { code: 'ORG_URL_INVALID' },
-      })
-      const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
-      expect(
-        await thrown(() =>
-          updateOrgProviderConnection(
-            db,
-            { id: haystack, actorId, url: 'https://pipelines.example.com' },
-            { dnsLookup: privateDns },
-          ),
-        ),
-      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
     })
 
     it('removes a deployment connection like any other: key deleted, audited, never imported again', async () => {
@@ -718,8 +807,8 @@ describe('org provider connections', () => {
         expect((await listRemovedOrgConnections(db)).map((row) => row.id)).toEqual([id])
       })
 
-      it('restores Tinfoil, Exa and Haystack by their URL, and refuses them without a removed row', async () => {
-        for (const provider of ['tinfoil', 'exa', 'haystack'] as const) {
+      it('restores Tinfoil and Exa by their URL, and refuses them without a removed row', async () => {
+        for (const provider of ['tinfoil', 'exa'] as const) {
           const input = { provider, name: provider, url: deploymentDefaultUrls[provider], apiKey: key, actorId }
           expect(await thrown(() => createOrgProviderConnection(db, input, deps))).toMatchObject({
             statusCode: 422,
@@ -833,19 +922,20 @@ describe('org provider connections', () => {
             deletedAt: new Date(),
           },
         ])
-        expect(await stopsOf(id)).toEqual({ features: [], models: ['A', 'B'] })
-        expect((await listOrgProviderConnections(db))[0].stops).toEqual({ features: [], models: ['A', 'B'] })
+        expect(await stopsOf(id)).toEqual({ features: [], agents: [], models: ['A', 'B'] })
+        expect((await listOrgProviderConnections(db))[0].stops).toEqual({
+          features: [],
+          agents: [],
+          models: ['A', 'B'],
+        })
       })
 
-      it('names voice, web search and Haystack agents on their providers', async () => {
+      it('names voice and web search on their providers', async () => {
         expect(await stopsOf(await seedDeploymentConnection(db, { provider: 'tinfoil', key }))).toMatchObject({
           features: ['voice'],
         })
         expect(await stopsOf(await seedDeploymentConnection(db, { provider: 'exa', key }))).toMatchObject({
           features: ['webSearch'],
-        })
-        expect(await stopsOf(await seedDeploymentConnection(db, { provider: 'haystack', key }))).toMatchObject({
-          features: ['haystackAgents'],
         })
       })
 
@@ -988,11 +1078,6 @@ describe('org provider connections', () => {
       const url = 'https://user:secret-pass@gw.example.com/v1?token=secret-query'
       await seedDeploymentConnection(db, { provider: 'anthropic', url, key })
       expect(await createDeploymentConnectionReader(db)('anthropic')).toMatchObject({ url, key })
-    })
-
-    it('lists the Haystack workspace from the row config', async () => {
-      const id = await seedDeploymentConnection(db, { provider: 'haystack', workspace: 'docs' })
-      expect(await getOrgProviderConnection(db, id)).toMatchObject({ config: { workspace: 'docs' } })
     })
   })
 })

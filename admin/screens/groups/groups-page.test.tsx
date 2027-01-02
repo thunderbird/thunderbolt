@@ -49,11 +49,11 @@ describe('GroupsPage', () => {
     expect(harness.requests.find((request) => request.path === 'admin/groups')?.search.get('limit')).toBe('50')
   })
 
-  it('shows an error state with Try again when the first page cannot load, then recovers', async () => {
+  it('shows one error state with Try again when the admin server is unreachable, then recovers the list and its limits', async () => {
     const respond = groupBackend()
     let reachable = false
     const harness = createAdminTestHarness((request) => {
-      if (!reachable && request.path === 'admin/groups') {
+      if (!reachable) {
         throw new TypeError('Failed to fetch')
       }
       return respond(request)
@@ -69,6 +69,7 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await flush()
     expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Usage limit for Ops: $200 per month' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -128,6 +129,92 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create your first group' }))
     await flush()
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
+  })
+
+  it("shows each group's limit on its row and saves a change from there", async () => {
+    const harness = createAdminTestHarness(groupBackend())
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Usage limit for Ops: $200 per month' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '250' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+      target: { kind: 'group', groupId: 'g1' },
+      monthlyLimitCents: 25000,
+    })
+    // The row's click did not open the group's panel.
+    expect(screen.queryByRole('heading', { name: 'Ops' })).toBeNull()
+  })
+
+  it("has a Usage limit section in the group's panel, for a synced group too", async () => {
+    const respond = groupBackend()
+    const harness = createAdminTestHarness((request) => {
+      if (request.method !== 'GET') {
+        return respond(request)
+      }
+      if (request.path === 'admin/groups') {
+        return { body: { items: [engineering], nextCursor: null } }
+      }
+      if (request.path === 'admin/groups/scim-g1') {
+        return { body: engineering }
+      }
+      return request.path === 'admin/groups/scim-g1/members'
+        ? { body: { items: [], nextCursor: null } }
+        : respond(request)
+    })
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Engineering' }))
+    await flush()
+
+    expect(screen.getByText('Usage limit')).toBeInTheDocument()
+    // The row's control and the panel's.
+    const triggers = screen.getAllByRole('button', { name: 'Usage limit for Engineering: No limit' })
+    expect(triggers).toHaveLength(2)
+
+    fireEvent.click(triggers[1]!)
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom amount' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '75' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+      target: { kind: 'group', groupId: 'scim-g1' },
+      monthlyLimitCents: 7500,
+    })
+  })
+
+  it('shows the limits error above the list and in the open group, then Try again restores the controls', async () => {
+    const respond = groupBackend()
+    let reachable = false
+    const harness = createAdminTestHarness((request) => {
+      if (!reachable && request.path === 'admin/usage-limits') {
+        throw new TypeError('Failed to fetch')
+      }
+      return respond(request)
+    })
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent("Can't reach the admin server")
+    expect(screen.queryByRole('button', { name: /^Usage limit for/ })).toBeNull()
+
+    await openOps()
+    // The page's error and the panel's, from the one failed read.
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(screen.getByText('Usage limit')).toBeInTheDocument()
+    expect(screen.queryByText(/No limit/)).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!)
+    await flush()
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Usage limit for Ops: $200 per month' })).toHaveLength(2)
   })
 
   it('opens a group read-only, with its members linked to their panels', async () => {

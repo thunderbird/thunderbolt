@@ -45,6 +45,7 @@ const actionGroupByPrefix: Record<string, ActionGroupId> = {
   org_agent: 'orgResources',
   org_resource_grant: 'orgResources',
   org_resource: 'orgResources',
+  usage_limit: 'orgResources',
   user_connection: 'personal',
   audit: 'administration',
   admin: 'administration',

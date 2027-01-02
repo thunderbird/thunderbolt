@@ -136,6 +136,8 @@ The `curl` goes through the app's own address, so a JSON reply means the browser
 
 **There is no TLS.** Everything is plain HTTP. Don't let this stack leave your machine without a reverse proxy such as Caddy, nginx or Traefik in front of it. Browsers grant the local-database and isolation capabilities the app depends on only to secure origins, which means `localhost` or HTTPS and nothing in between. On a plain-HTTP hostname the app cannot open its local database at all, so it does not start.
 
+**A proxy in front must carry WebSockets.** The bundled frontend's nginx forwards WebSocket upgrades on the backend's socket endpoints under `/v1/` and tells the backend the host the browser used. Agents an admin registers, agent sockets relayed through the server's proxy and pipelines all depend on that. A TLS proxy you put in front must also forward WebSocket upgrades, keep the original `Host` header and send `X-Forwarded-Proto: https`. Caddy and Traefik do all three by default. In nginx, add `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers from its [WebSocket proxying guide](https://nginx.org/en/docs/http/websocket.html), set `proxy_set_header Host $host` and `proxy_set_header X-Forwarded-Proto https`, and raise `proxy_read_timeout` above 120 seconds, or idle agent sockets close after 60 seconds.
+
 **Rate limiting is off** and Keycloak runs in its development mode. Don't put this stack in front of real users.
 
 **PostgreSQL 17 is pinned.** The bundled database is version 17 and its data volume is mounted at the path version 17 expects. Don't swap the image for 18 or later: PostgreSQL 18 moved that path, so it refuses to start against an existing volume.

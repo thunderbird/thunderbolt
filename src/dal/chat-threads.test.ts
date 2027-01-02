@@ -19,7 +19,6 @@ import {
   isChatThreadDeleted,
   updateChatThread,
 } from './chat-threads'
-import { getModel } from './models'
 import { getChatMessages } from './chat-messages'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 import { nowIso } from '@/lib/utils'
@@ -31,32 +30,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await teardownTestDatabase()
 })
-
-/**
- * Helper function to create a test model
- */
-const createTestModel = async () => {
-  const db = getDb()
-  const modelId = uuidv7()
-
-  await db.insert(modelsTable).values({
-    id: modelId,
-    provider: 'thunderbolt',
-    name: 'Test Model',
-    model: 'gpt-oss-120b',
-    isSystem: 0,
-    enabled: 1,
-    isConfidential: 0,
-    contextWindow: 131072,
-    toolUsage: 1,
-    startWithReasoning: 0,
-    deletedAt: null,
-    url: null,
-    defaultHash: null,
-  })
-
-  return modelId
-}
 
 describe('Chat Threads DAL', () => {
   beforeEach(async () => {
@@ -88,17 +61,13 @@ describe('Chat Threads DAL', () => {
   describe('createChatThread', () => {
     it('should create a new chat thread with the provided ID', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
-      const model = await getModel(getDb(), modelId)
-      if (!model) {
-        throw new Error('Test setup failed')
-      }
-
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       const db = getDb()
       const threads = await db.select().from(chatThreadsTable)
@@ -110,22 +79,20 @@ describe('Chat Threads DAL', () => {
     it('should create multiple threads with different IDs', async () => {
       const threadId1 = uuidv7()
       const threadId2 = uuidv7()
-      const modelId = await createTestModel()
-      const model = await getModel(getDb(), modelId)
-      if (!model) {
-        throw new Error('Test setup failed')
-      }
-
-      await createChatThread(
-        getDb(),
-        { id: threadId1, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
-      await createChatThread(
-        getDb(),
-        { id: threadId2, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId1,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
+      await createChatThread(getDb(), {
+        id: threadId2,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       const db = getDb()
       const threads = await db.select().from(chatThreadsTable)
@@ -136,24 +103,14 @@ describe('Chat Threads DAL', () => {
 
     it('should persist agentId when provided', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
-      const model = await getModel(getDb(), modelId)
-      if (!model) {
-        throw new Error('Test setup failed')
-      }
-
-      await createChatThread(
-        getDb(),
-        {
-          id: threadId,
-          title: 'New Chat',
-          contextSize: null,
-          triggeredBy: null,
-          wasTriggeredByAutomation: 0,
-          agentId: 'haystack-rag',
-        },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+        agentId: 'haystack-rag',
+      })
 
       const stored = await getChatThread(getDb(), threadId)
       expect(stored?.agentId).toBe('haystack-rag')
@@ -161,17 +118,13 @@ describe('Chat Threads DAL', () => {
 
     it('should default agentId to null when not provided', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
-      const model = await getModel(getDb(), modelId)
-      if (!model) {
-        throw new Error('Test setup failed')
-      }
-
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       const stored = await getChatThread(getDb(), threadId)
       expect(stored?.agentId).toBeNull()
@@ -179,25 +132,23 @@ describe('Chat Threads DAL', () => {
 
     it('should throw when creating thread with same ID twice', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
-      const model = await getModel(getDb(), modelId)
-      if (!model) {
-        throw new Error('Test setup failed')
-      }
-
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       // Should throw due to UNIQUE constraint
       await expect(
-        createChatThread(
-          getDb(),
-          { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-          model,
-        ),
+        createChatThread(getDb(), {
+          id: threadId,
+          title: 'New Chat',
+          contextSize: null,
+          triggeredBy: null,
+          wasTriggeredByAutomation: 0,
+        }),
       ).rejects.toThrow()
 
       const db = getDb()
@@ -321,9 +272,7 @@ describe('Chat Threads DAL', () => {
         title: 'Existing Thread',
         isEncrypted: 0,
       })
-
-      const modelId = await createTestModel()
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId)
+      const thread = await getOrCreateChatThread(getDb(), threadId)
       expect(thread).not.toBeNull()
       expect(thread?.id).toBe(threadId)
       expect(thread?.title).toBe('Existing Thread')
@@ -335,9 +284,8 @@ describe('Chat Threads DAL', () => {
 
     it('should create and return new thread when it does not exist', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId)
+      const thread = await getOrCreateChatThread(getDb(), threadId)
       expect(thread).not.toBeNull()
       expect(thread?.id).toBe(threadId)
       expect(thread?.title).toBe('New Chat')
@@ -349,12 +297,22 @@ describe('Chat Threads DAL', () => {
       expect(threads[0]?.id).toBe(threadId)
     })
 
+    it('creates a thread for an organization agent when there are no models', async () => {
+      const db = getDb()
+      await db.delete(modelsTable)
+      const threadId = uuidv7()
+
+      const thread = await getOrCreateChatThread(db, threadId, { agentId: 'org-agent' })
+
+      expect(thread.id).toBe(threadId)
+      expect(thread.agentId).toBe('org-agent')
+    })
+
     it('should handle multiple calls with same ID consistently', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread1 = await getOrCreateChatThread(getDb(), threadId, modelId)
-      const thread2 = await getOrCreateChatThread(getDb(), threadId, modelId)
+      const thread1 = await getOrCreateChatThread(getDb(), threadId)
+      const thread2 = await getOrCreateChatThread(getDb(), threadId)
 
       expect(thread1?.id).toBe(threadId)
       expect(thread2?.id).toBe(threadId)
@@ -369,9 +327,8 @@ describe('Chat Threads DAL', () => {
 
     it('should persist agentId on new threads when provided', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId, { agentId: 'haystack-rag' })
+      const thread = await getOrCreateChatThread(getDb(), threadId, { agentId: 'haystack-rag' })
       expect(thread?.agentId).toBe('haystack-rag')
 
       const stored = await getChatThread(getDb(), threadId)
@@ -380,37 +337,33 @@ describe('Chat Threads DAL', () => {
 
     it('should default agentId to null on new threads when not provided', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId)
+      const thread = await getOrCreateChatThread(getDb(), threadId)
       expect(thread?.agentId).toBeNull()
     })
 
     it('should NOT mutate existing thread agentId when called with a different one', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
       // First call creates with one agent
-      await getOrCreateChatThread(getDb(), threadId, modelId, { agentId: 'agent-a' })
+      await getOrCreateChatThread(getDb(), threadId, { agentId: 'agent-a' })
 
       // Second call should return existing thread unchanged
-      const second = await getOrCreateChatThread(getDb(), threadId, modelId, { agentId: 'agent-b' })
+      const second = await getOrCreateChatThread(getDb(), threadId, { agentId: 'agent-b' })
       expect(second?.agentId).toBe('agent-a')
     })
 
     it('stamps the Mini App a chat was started from', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId, { miniAppId: 'patient-journeys' })
+      const thread = await getOrCreateChatThread(getDb(), threadId, { miniAppId: 'patient-journeys' })
       expect(thread?.miniAppId).toBe('patient-journeys')
     })
 
     it('leaves an ordinary chat with no Mini App', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId)
+      const thread = await getOrCreateChatThread(getDb(), threadId)
       expect(thread?.miniAppId).toBeNull()
     })
 
@@ -420,9 +373,8 @@ describe('Chat Threads DAL', () => {
      */
     it('keeps project and Mini App origins independent', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread = await getOrCreateChatThread(getDb(), threadId, modelId, {
+      const thread = await getOrCreateChatThread(getDb(), threadId, {
         projectId: 'project-1',
         miniAppId: 'finance',
       })
@@ -433,20 +385,18 @@ describe('Chat Threads DAL', () => {
     /** The row is written once, on first save; a later call must not re-stamp it. */
     it('does not re-stamp the Mini App of an existing thread', async () => {
       const threadId = uuidv7()
-      const modelId = await createTestModel()
 
-      await getOrCreateChatThread(getDb(), threadId, modelId, { miniAppId: 'finance' })
-      const second = await getOrCreateChatThread(getDb(), threadId, modelId, { miniAppId: 'patient-journeys' })
+      await getOrCreateChatThread(getDb(), threadId, { miniAppId: 'finance' })
+      const second = await getOrCreateChatThread(getDb(), threadId, { miniAppId: 'patient-journeys' })
       expect(second?.miniAppId).toBe('finance')
     })
 
     it('should work correctly with different thread IDs', async () => {
       const threadId1 = uuidv7()
       const threadId2 = uuidv7()
-      const modelId = await createTestModel()
 
-      const thread1 = await getOrCreateChatThread(getDb(), threadId1, modelId)
-      const thread2 = await getOrCreateChatThread(getDb(), threadId2, modelId)
+      const thread1 = await getOrCreateChatThread(getDb(), threadId1)
+      const thread2 = await getOrCreateChatThread(getDb(), threadId2)
 
       expect(thread1?.id).toBe(threadId1)
       expect(thread2?.id).toBe(threadId2)

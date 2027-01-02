@@ -5,9 +5,9 @@
 import { providerCatalog } from '@/providers/catalog'
 import type { ProviderDefinition } from '@/providers/registry'
 import {
-  orgCreatableProviderTypes,
+  orgAdminCreatableProviderTypes,
   orgProviderDefaultUrls,
-  type OrgCreatableProviderType,
+  type OrgAdminCreatableProviderType,
   type OrgProviderType,
 } from '@shared/org-connections'
 
@@ -22,11 +22,13 @@ const orgDefinition = <Id extends OrgProviderType>(id: Id): ProviderDefinition<I
 })
 
 /** The providers an admin can create a connection for, in the picker's order. */
-export const orgProviderDefinitions: readonly ProviderDefinition<OrgCreatableProviderType>[] =
-  orgCreatableProviderTypes.map(orgDefinition)
+export const orgProviderDefinitions: readonly ProviderDefinition<OrgAdminCreatableProviderType>[] =
+  orgAdminCreatableProviderTypes.map(orgDefinition)
 
 /** The definition of a provider admins can create; undefined for any other. */
-export const findCreatableDefinition = (provider: string): ProviderDefinition<OrgCreatableProviderType> | undefined =>
+export const findCreatableDefinition = (
+  provider: string,
+): ProviderDefinition<OrgAdminCreatableProviderType> | undefined =>
   orgProviderDefinitions.find(({ id }) => id === provider)
 
 /** A provider's definition, for any provider an org connection can use. */

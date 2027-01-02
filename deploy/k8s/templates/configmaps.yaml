@@ -30,7 +30,7 @@ data:
 
         with:
           # Matches only while the requesting device's row exists, belongs to the caller and is
-          # unrevoked, so revoking a device drops both account streams. A table query returns
+          # unrevoked, so revoking a device drops every account stream. A table query returns
           # nothing until a brand-new device's row replicates (see `device_self`).
           active_device_account: SELECT user_id FROM powersync.devices WHERE id = auth.parameter('device_id') AND user_id = auth.user_id() AND revoked_at IS NULL
 
@@ -58,17 +58,21 @@ data:
               - SELECT * FROM powersync.model_profiles WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.devices WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.chat_threads WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
+              - SELECT * FROM powersync.projects WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
           user_data:
             priority: 2
             auto_subscribe: true
             queries:
-              - SELECT * FROM powersync.chat_messages WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.tasks WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.prompts WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.skills WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.triggers WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.agents WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
-              - SELECT * FROM powersync.projects WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
+          user_messages:
+            priority: 3
+            auto_subscribe: true
+            queries:
+              - SELECT * FROM powersync.chat_messages WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
 
     client_auth:
       supabase: false

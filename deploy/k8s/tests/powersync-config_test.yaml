@@ -3,7 +3,7 @@ templates:
   - templates/configmaps.yaml
   - templates/powersync.yaml
 tests:
-  - it: keeps the device's own row ungated and gates both account streams on revocation
+  - it: keeps the device's own row ungated and gates the essentials and data streams on revocation
     template: templates/configmaps.yaml
     documentIndex: 0
     asserts:
@@ -20,6 +20,22 @@ tests:
       - matchRegex:
           path: data["config.yaml"]
           pattern: '(?s)user_essentials:.*user_id IN active_device_account.*user_data:.*user_id IN active_device_account'
+  - it: syncs projects at priority 1 and chat_messages alone at priority 3
+    template: templates/configmaps.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "(?s)user_essentials:\\s+priority: 1.*SELECT \\* FROM powersync.projects WHERE user_id IN active_device_account.*user_data:"
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "user_messages:\\s+priority: 3\\s+auto_subscribe: true\\s+(#[^\\n]*\\s+)*queries:\\s+- SELECT \\* FROM powersync.chat_messages WHERE user_id IN active_device_account OR \\(user_id = auth.user_id\\(\\) AND auth.parameter\\('device_id'\\) IS NULL\\)\\n\\s*client_auth:"
+      - notMatchRegex:
+          path: data["config.yaml"]
+          pattern: '(?s)user_data:.*powersync.projects'
+      - notMatchRegex:
+          path: data["config.yaml"]
+          pattern: '(?s)powersync.chat_messages.*powersync.chat_messages'
   - it: syncs provider metadata through the revocation-gated essentials stream
     template: templates/configmaps.yaml
     documentIndex: 0

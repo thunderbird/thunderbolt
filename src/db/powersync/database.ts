@@ -56,9 +56,9 @@ const initialSyncTimeoutMs = 10_000
 
 /**
  * Sync stream priority we block app init on. Covers `user_essentials` (settings, models,
- * model_profiles, devices, chat_threads) and `device_self` in
- * `powersync-service/config/config.yaml`. The lower-priority `user_data` stream (chat_messages, tasks,
- * etc.) streams in the background after the app is interactive.
+ * provider_connections, model_profiles, devices, chat_threads, projects) and `device_self` in
+ * `powersync-service/config/config.yaml`. The lower-priority `user_data` stream (tasks, etc.) and
+ * `user_messages` stream (chat_messages) stream in the background after the app is interactive.
  *
  * `device_self` is here so priority 1 is never empty: a revoked device loses every other
  * stream, and that one row is how it learns it was revoked.
@@ -698,9 +698,10 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
   /**
    * Wait for PowerSync's priority-1 streams to complete their initial sync (`user_essentials` —
-   * settings, models, model_profiles, devices, chat_threads — and `device_self`). Lower-priority data
-   * (chat_messages, tasks, etc.) continues streaming in the background. Also waits for this
-   * device's own row, without which priority 1 can complete empty (see `waitForOwnDeviceRow`).
+   * settings, models, provider_connections, model_profiles, devices, chat_threads, projects — and
+   * `device_self`). Lower-priority data (`user_data`: tasks, etc.; then `user_messages`: chat_messages)
+   * continues streaming in the background. Also waits for this device's own row, without which
+   * priority 1 can complete empty (see `waitForOwnDeviceRow`).
    *
    * Resolves after initialSyncTimeoutMs if sync never completes (e.g. network down).
    */

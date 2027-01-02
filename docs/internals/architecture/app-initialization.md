@@ -87,8 +87,8 @@ newer rows we haven't received".
 `waitForFirstSync({ priority: initialSyncPriority })`, `initialSyncPriority = 1`, covering the
 `user_essentials` and `device_self` streams in
 [`powersync-service/config/config.yaml`](../../../powersync-service/config/config.yaml): `settings`,
-`models`, `model_profiles`, `devices`, `chat_threads`. The lower-priority `user_data` stream (`chat_messages`,
-`tasks`, `skills`, ...) streams in after the app is interactive.
+`models`, `provider_connections`, `model_profiles`, `devices`, `chat_threads`, `projects`. The lower-priority `user_data` stream (`tasks`,
+`skills`, ...) and then the `user_messages` stream (`chat_messages`) stream in after the app is interactive.
 
 It then waits for this device's own `devices` row. The account streams are gated on that row, so a
 device trusted moments ago, whose row hasn't reached the sync service yet, gets a priority-1 sync that

@@ -4507,6 +4507,10 @@ msgstr "Téléchargez le fichier pour l'ouvrir dans un traitement de texte."
 msgid "Download update"
 msgstr "Télécharger la mise à jour"
 
+#: src/components/chat/syncing-messages.tsx
+msgid "Downloading messages… {percent}"
+msgstr ""
+
 #: src/components/update-notification.tsx
 msgid "Downloading update…"
 msgstr "Téléchargement de la mise à jour…"
@@ -6395,7 +6399,7 @@ msgstr "Chargement de l'identité d'association de cette application…"
 msgid "Loading your invitation…"
 msgstr "Chargement de votre invitation…"
 
-#: src/components/chat/chat-ui.tsx
+#: src/components/chat/syncing-messages.tsx
 #: src/components/device-approval.tsx
 #: src/components/sidebar-footer.tsx
 #: src/widgets/connect-integration/widget.tsx
@@ -9158,6 +9162,7 @@ msgid "Retrieving data…"
 msgstr "Récupération des données…"
 
 #: src/components/chat/error-message.tsx
+#: src/components/chat/syncing-messages.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
 #: src/components/update-notification.tsx
@@ -10720,6 +10725,10 @@ msgstr ""
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Synced groups change only in the identity provider."
 #~ msgstr ""
+
+#: src/components/sidebar-footer.tsx
+msgid "Syncing… {percent}"
+msgstr ""
 
 #: admin/components/audit-event-labels.ts
 #: src/components/theme-toggle-group.tsx

@@ -259,6 +259,70 @@ describe('waitForOwnDeviceRow', () => {
   })
 })
 
+describe('full sync log', () => {
+  type StatusListener = { statusChanged?: (status: { lastSyncedAt?: Date }) => void }
+  type WithFullSyncLog = { logFullSyncWhenReady: (connectStartedAt: number) => void; stopFullSyncLog: () => void }
+
+  const setup = (currentStatus: { lastSyncedAt?: Date }) => {
+    const listeners = new Set<StatusListener>()
+    const powerSync = {
+      currentStatus,
+      registerListener: (listener: StatusListener) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync })
+    const emit = (lastSyncedAt: Date) => listeners.forEach((listener) => listener.statusChanged?.({ lastSyncedAt }))
+    return { listeners, emit, internals: database as unknown as WithFullSyncLog }
+  }
+
+  const fullSyncLogs = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.filter(([message]) => String(message).includes('Full sync complete'))
+
+  let info: ReturnType<typeof spyOn<Console, 'info'>>
+  beforeEach(() => {
+    info = spyOn(console, 'info').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    info.mockRestore()
+  })
+
+  it('does not log for a sync that finished before the connect started', () => {
+    const { internals, listeners, emit } = setup({ lastSyncedAt: new Date(Date.now() - 60_000) })
+    internals.logFullSyncWhenReady(performance.now())
+    emit(new Date(Date.now() - 60_000))
+    expect(fullSyncLogs(info)).toHaveLength(0)
+    expect(listeners.size).toBe(1)
+  })
+
+  it('logs once when a fresh sync lands, then disposes its listener', () => {
+    const { internals, listeners, emit } = setup({})
+    internals.logFullSyncWhenReady(performance.now())
+    emit(new Date(Date.now() + 1_000))
+    emit(new Date(Date.now() + 2_000))
+    expect(fullSyncLogs(info)).toHaveLength(1)
+    expect(listeners.size).toBe(0)
+  })
+
+  it('replaces a still-pending listener so one sync logs once', () => {
+    const { internals, listeners, emit } = setup({})
+    internals.logFullSyncWhenReady(performance.now())
+    internals.logFullSyncWhenReady(performance.now())
+    expect(listeners.size).toBe(1)
+    emit(new Date(Date.now() + 1_000))
+    expect(fullSyncLogs(info)).toHaveLength(1)
+  })
+
+  it('drops the pending listener when asked to stop', () => {
+    const { internals, listeners } = setup({})
+    internals.logFullSyncWhenReady(performance.now())
+    internals.stopFullSyncLog()
+    expect(listeners.size).toBe(0)
+  })
+})
+
 describe('PowerSync connection ownership', () => {
   const makeDatabase = () => {
     const connecting = Promise.withResolvers<void>()

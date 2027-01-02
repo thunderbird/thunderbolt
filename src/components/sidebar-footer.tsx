@@ -143,6 +143,7 @@ export const syncStatusText = (
   connectionStatus: PowerSyncConnectionStatus,
   hasSynced: boolean,
   lastSyncedAt: Date | null,
+  downloadFraction: number | null,
 ): string => {
   if (!syncEnabled) {
     return i18n._(msg`Sync is off. You can enable it in Settings.`)
@@ -152,6 +153,10 @@ export const syncStatusText = (
   }
   if (connectionStatus !== 'connected') {
     return i18n._(msg`Offline. Changes will sync when back online.`)
+  }
+  if (downloadFraction !== null) {
+    const percent = formatters.percent(downloadFraction)
+    return i18n._(msg`Syncing… ${percent}`)
   }
   if (hasSynced && lastSyncedAt) {
     const secondsAgo = (Date.now() - lastSyncedAt.getTime()) / 1000
@@ -200,7 +205,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const showDownloadAppButton = showAppDownloads && !isTauri() && isWebDesktopPlatform()
 
-  const { connectionStatus, hasSynced, lastSyncedAt } = usePowerSyncStatus()
+  const { connectionStatus, hasSynced, lastSyncedAt, downloadFraction } = usePowerSyncStatus()
   const syncEnabled = useLocalSettingsStore((state) => state.syncEnabled)
 
   const e2eeReady = useE2eeReady()
@@ -295,7 +300,15 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
           <p className={cn('text-xs text-muted-foreground', syncNeedsAttention && 'text-warning')}>
             {syncUnsupported
               ? i18n._(encryptedSyncUpgradeMessage)
-              : syncStatusText(i18n, formatters, syncActive, connectionStatus, hasSynced, lastSyncedAt)}
+              : syncStatusText(
+                  i18n,
+                  formatters,
+                  syncActive,
+                  connectionStatus,
+                  hasSynced,
+                  lastSyncedAt,
+                  downloadFraction,
+                )}
           </p>
           {syncNeedsAttention && !syncUnsupported && (
             <Button

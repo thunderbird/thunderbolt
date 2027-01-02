@@ -219,6 +219,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private visibilityHandler: (() => void) | null = null
   private hiddenAt: number | null = null
   private _isReconnecting = false
+  private disposeFullSyncLog: (() => void) | null = null
   private versionBlockHandler: (() => void) | null = null
   private keyringChannel: OwnedKeysSyncChannel | null = null
   private wakeHandler: (() => void) | null = null
@@ -512,30 +513,41 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     }
   }
 
+  /** Disposes the pending full-sync log listener, if any. */
+  private stopFullSyncLog(): void {
+    this.disposeFullSyncLog?.()
+    this.disposeFullSyncLog = null
+  }
+
   /**
-   * Logs when the full sync (all priorities) completes, measured from the time connectToSync started.
-   * One-shot: disposes itself once `hasSynced` is true.
+   * Logs when a full sync (all priorities) completes after this connect started, measured from connectToSync's start.
+   * One-shot, and replaces any listener still pending from an earlier connect so a sync logs once.
    */
   private logFullSyncWhenReady(connectStartedAt: number): void {
+    this.stopFullSyncLog()
     if (!this.powerSync) {
       return
     }
-    if (this.powerSync.currentStatus?.hasSynced) {
+    const since = Date.now() - (performance.now() - connectStartedAt)
+    const completedSince = (status: { lastSyncedAt?: Date }) => (status.lastSyncedAt?.getTime() ?? 0) >= since
+    const log = () =>
       console.info(
-        `[PowerSync] Full sync already complete (${Math.round(performance.now() - connectStartedAt)}ms since connect)`,
+        `[PowerSync] Full sync complete (${Math.round(performance.now() - connectStartedAt)}ms since connect)`,
       )
+    const currentStatus = this.powerSync.currentStatus
+    if (currentStatus && completedSince(currentStatus)) {
+      log()
       return
     }
     const dispose = this.powerSync.registerListener({
       statusChanged: (status) => {
-        if (status.hasSynced) {
-          console.info(
-            `[PowerSync] Full sync complete (${Math.round(performance.now() - connectStartedAt)}ms since connect)`,
-          )
+        if (completedSince(status)) {
+          log()
           dispose()
         }
       },
     })
+    this.disposeFullSyncLog = dispose
   }
 
   /**
@@ -565,6 +577,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     try {
       trackSyncEvent('sync_disconnect', { trigger: 'reconnect' })
       stopSyncStatusListener()
+      this.stopFullSyncLog()
       await this.powerSync.disconnect()
       this._isConnected = false
       await this.connectToSyncNow()
@@ -689,6 +702,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       trackSyncEvent('sync_disconnect', { trigger })
       this.stopVisibilityReconnect()
       stopSyncStatusListener()
+      this.stopFullSyncLog()
       await this.powerSync.disconnect()
       this._isConnected = false
     } catch (error) {
@@ -762,6 +776,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     this.stopVersionBlockListener()
     this.stopKeyringListener()
     stopSyncStatusListener()
+    this.stopFullSyncLog()
     if (this.powerSync) {
       await this.powerSync.disconnectAndClear()
       // Releases the storage too, so a reset can delete the OPFS file or the IndexedDB database.

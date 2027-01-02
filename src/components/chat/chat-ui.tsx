@@ -5,7 +5,6 @@
 import { useIsMobile, useIsNativeMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, m, type Transition } from 'framer-motion'
-import { Loader2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useChatScrollHandler } from '@/chats/use-chat-scroll-handler'
 import { useScrollToMessage } from '@/chats/use-scroll-to-message'
@@ -23,6 +22,7 @@ import { AppLogo } from '../app-logo'
 import { getGreeting } from './chat-ui-greeting'
 import { useLingui } from '@lingui/react/macro'
 import { ChatContentReady } from './chat-content-ready'
+import { SyncingMessages } from './syncing-messages'
 import { useOpenRequestedSkillView } from '@/skills/use-open-requested-skill-view'
 
 const MiniAppApprovalHost = lazy(() =>
@@ -54,7 +54,7 @@ const EmptyChatGreeting = () => {
 }
 
 export default function ChatUI() {
-  const { i18n, t } = useLingui()
+  const { i18n } = useLingui()
   const {
     id: chatThreadId,
     chatInstance,
@@ -171,14 +171,7 @@ export default function ChatUI() {
               </m.div>
             </div>
           ) : isSyncingMessages ? (
-            <div
-              key="syncing"
-              role="status"
-              aria-label={t`Loading…`}
-              className="flex flex-1 items-center justify-center"
-            >
-              <Loader2 aria-hidden="true" className="animate-spin text-muted-foreground" size={24} />
-            </div>
+            <SyncingMessages key="syncing" />
           ) : isMobile ? (
             <m.div
               key="logo"

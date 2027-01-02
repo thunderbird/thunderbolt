@@ -52,11 +52,13 @@ export const useThrottle = <T,>(value: T, interval: number): T => {
  * @returns The throttled callback, augmented with:
  *   - `cancel()` — drop a pending trailing call (e.g. when the source has ended
  *     and a later call would clobber fresher state).
+ *   - `callNow(...args)` — call immediately, drop any pending trailing call and
+ *     restart the throttle window from now.
  */
 export const useThrottledCallback = <T extends (...args: any[]) => any>(
   callback: T,
   interval: number,
-): ((...args: Parameters<T>) => void) & { cancel: () => void } => {
+): ((...args: Parameters<T>) => void) & { cancel: () => void; callNow: (...args: Parameters<T>) => void } => {
   const lastCallTime = useRef<number>(0)
   const timeoutRef = useRef<NodeJS.Timeout | undefined>(undefined)
   const callbackRef = useRef(callback)
@@ -106,6 +108,12 @@ export const useThrottledCallback = <T extends (...args: any[]) => any>(
         clearTimeout(timeoutRef.current)
         timeoutRef.current = undefined
       }
+    }
+
+    throttled.callNow = (...args: Parameters<T>) => {
+      throttled.cancel()
+      lastCallTime.current = Date.now()
+      callbackRef.current(...args)
     }
 
     return throttled

@@ -217,25 +217,25 @@ reasoning part left `streaming`, and persists a partial answer.
 
 ## Persistence: three writers, one winner
 
-| Writer                        | When                        | Path                                                                      |
-| ----------------------------- | --------------------------- | ------------------------------------------------------------------------- |
-| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update         |
-| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery and live sync |
-| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                                  |
+| Writer                        | When                                             | Path                                                                      |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
+| `saveMessages` (hydrate hook) | Before each send; on settle                      | Full: thread create, title generation, navigation, context update         |
+| `saveStreamingMessage`        | At each step boundary, at most every 5 s between | Fast: no thread create, title or navigation; crash recovery and live sync |
+| `onFinish` → `saveMessages`   | Success, abort and error                         | Authoritative final save                                                  |
 
 `SavePartialAssistantMessagesHandler`
-(`src/chats/save-partial-assistant-messages-handler.ts`) throttles writes to
-`streamingSaveThrottleMs = 500` because each one serializes the whole growing
-message and re-encrypts it. Its own `useChat` subscription is
-unthrottled on purpose: it renders nothing, so per-token cost is already O(1),
-and throttling would widen the window in which an aborted stream's last partial
-goes unsaved.
+(`src/chats/save-partial-assistant-messages-handler.ts`) saves at each step
+boundary, when a new `step-start` appears in the in-flight message, and otherwise
+at most every `streamingSaveThrottleMs` (5 s); a boundary save restarts that
+window. Each
+write serializes the whole growing message and re-encrypts it as a full upload
+op. The cost is that a crash loses up to ~5 s of streamed text, and other
+devices see the message at that cadence.
 
 - **Success or abort**: `onFinish` saves, so the handler cancels its pending
   trailing write; otherwise a stale mid-stream snapshot lands _after_ the
   authoritative one.
-- **Error**: `onFinish` does not persist, so the handler writes the freshest
-  live message directly (the pending trailing call holds older arguments).
+- **Error**: `onFinish` saves the error snapshot too; the handler only cancels.
 
 During streaming the handler skips an empty assistant shell: it outlives the
 in-memory drop an aborted turn performs, and would resurface on reload as a

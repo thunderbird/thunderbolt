@@ -51,6 +51,7 @@ Each workspace below has its own dependencies and its own checks; there is no si
 - Use `bun` instead of `npm`
 - Use `bun test` instead of `vitest`
 - Install latest versions: `bun add <package>@latest`
+- Exception: keep the root `typescript` entry as the alias for `@typescript/typescript6`. `tsc` comes from `@typescript/native` (TypeScript 7), but typescript-eslint accepts only versions below 6.1, and repo scripts import the 6.0 API. Drop the alias once both work with TypeScript 7
 - Use the app's `HttpClient` (`src/lib/http.ts`) instead of bare `fetch` — `useHttpClient()` (`src/contexts/http-client-context.tsx`) for authenticated backend calls in React, `createAuthenticatedClient()` when you need to build one yourself, `http` for external APIs, and `getAuthenticatedHeaders()` (`src/lib/auth-token.ts`) for non-React callers that can't hold a client (e.g. the PowerSync connector)
 - Generate Drizzle migrations with `bun db generate` - never manually create SQL files
 - Never manually run `git add`, `git commit`, or `git push` — always use the `thunder-push` skill (`/thunder-push` in Claude Code, `$thunder-push` in Codex)
